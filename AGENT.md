@@ -150,7 +150,7 @@ Never commit `.env`, `.wwebjs_auth/`, or real IDs/tokens.
 - `test/test-flows.js` covers the shared PO/wishlist step runner (ordering, validation, cancel, retry after a failed save).
 - `test/test-routing.js` drives the real `message` listener from `index.js` with `NotionService`, `receipt` and `featureConfig` mocked (toggle guard before OCR, `ReceiptError` replies).
 - Receipt tests: `test-receipt-errors.js` (error mapping, `handleReceiptMessage` contract), `test-receipt-parsing.js` (dates, totals, currency), `test-receipt-request.js` (idempotency headers, retry). They mock `axios` and set the Veryfi env vars before `require`, because `receipt.js` reads them at load.
-- `test-receipt.js` / `test-list-expenses.js` mock their own collaborators (`test-list-expenses.js` only tests its own mock). `test.heic` at the root is a sample file.
+- `test-receipt.js` / `test-list-expenses.js` mock their own collaborators (`test-list-expenses.js` only tests its own mock). `test/fixtures/test.heic` is an unused sample image.
 - Handlers are tested by importing `../../handler`; `index.js` is safe to `require` (it exports `{ client }`) because `client.initialize()` is guarded.
 - When adding a command: add a handler test with the Notion mock extended for the new service method.
 
@@ -185,7 +185,7 @@ Never commit `.env`, `.wwebjs_auth/`, or real IDs/tokens.
 - The receipt behavior (retry with `Idempotency-Key`, error mapping, `country: 'ID'`, `document_type`/`auto_delete` params) is covered by mocked-`axios` tests only; it has not been run against live Veryfi. `document_type` and `auto_delete` were not found in the v8 parameter docs and may be ignored.
 - Receipt amounts are stored as IDR whatever `currency_code` says; non-IDR receipts only get a warning line (no conversion).
 - `Dockerfile` runs `npm install` (comment says pnpm) and `COPY pnpm-lock.yaml`, which is gitignored; `CMD` uses `pnpm`, which isn't installed in the image.
-- `.wwebjs_cache/*.html` and `test.heic` are committed; they are cache/sample artifacts, not source.
+- `.wwebjs_cache/*.html` and `test/fixtures/test.heic` are committed; they are cache/sample artifacts, not source.
 - `BUDGET_WELCOME`/`BUDGET_CANCELLED` messages exist but no interactive budget flow uses them.
 
 ## Skills

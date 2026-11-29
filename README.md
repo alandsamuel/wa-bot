@@ -110,7 +110,7 @@ The bot will display a QR code on first run. Scan it with WhatsApp to authentica
 npm test
 ```
 
-Runs the complete test suite including unit tests and end-to-end tests (78 tests total).
+Runs the complete test suite including unit tests and end-to-end tests.
 
 #### Run End-to-End Tests Only
 
@@ -127,26 +127,9 @@ Runs end-to-end tests that verify all commands work correctly in isolation. Cove
 - Notion link command
 - Cancel operations for all interactive flows
 
-#### Test Notion Integration
+#### Notes on the test suite
 
-```bash
-node testListExpenses.js
-```
-
-Tests fetching and listing expenses from Notion.
-
-#### Test Veryfi Receipt Processing
-
-```bash
-node testReceipt.js
-```
-
-Tests the Veryfi API integration for receipt processing. Requires:
-
-1. A test receipt image named `test.jpeg` in the project root
-2. Valid Veryfi credentials in `.env`
-
-The test will display extracted receipt data and formatted output.
+All tests live in `test/` and run offline: Notion, Veryfi (`axios`), `fs` and the WhatsApp client are mocked, so no credentials, `.env` or sample image are needed. Run a single file with `npx jest test/test-receipt-request.js`. `test/fixtures/test.heic` is an unused sample image.
 
 ### Commands
 
