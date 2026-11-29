@@ -22,7 +22,7 @@ Capabilities: expense logging (free text + receipt image OCR), monthly/today/rec
 ```bash
 pnpm install        # install deps
 pnpm start          # node . — starts the bot; scan QR in terminal on first run
-pnpm test           # jest (everything under test/)
+pnpm test           # jest (every *.test.js under test/)
 pnpm test:e2e       # jest test/e2e --runInBand
 docker build -t wa-bot . && docker run --env-file .env -v wa-auth:/app/.wwebjs_auth wa-bot
 ```
@@ -44,7 +44,7 @@ There is no lint or typecheck script. Do not run `pnpm start` to "verify" a chan
 | `config/index.js` | whatsapp-web.js client options (LocalAuth `clientId: 'wa-bot'`, headless, `--no-sandbox`). Loads dotenv. |
 | `config/feature.json` | Feature toggles **and** help-message content (categorized). |
 | `config/featureConfig.js` | `isEnabled(key)`, `getHelpMessage()`, `getCommandMap()`. |
-| `test/` | Jest tests (see Testing). |
+| `test/` | Jest tests: `unit/` (one module or flow, collaborators mocked), `e2e/` (command handlers and the `index.js` message listener), `fixtures/` (sample files). See Testing. |
 | `CRON.md`, `README.md` | Human docs. |
 
 ## Message routing (index.js `client.on('message')`)
@@ -143,14 +143,14 @@ Never commit `.env`, `.wwebjs_auth/`, or real IDs/tokens.
 
 ## Testing
 
-- `jest.config.js` has `testMatch: ['**/test/**/*.js']`, so **every** `.js` in `test/` runs, including `test-*.js` files.
-- `test/e2e/e2e-commands.test.js` and `test/test-wishlist.js` mock `NotionService` with `jest.mock` — no network. They call exported handlers directly with a stub message `{ body, from, reply: jest.fn(), react: jest.fn() }`.
-- `test/test-notion-service.js` is the opposite: it mocks `@notionhq/client` and exercises the **real** `NotionService`, `notionHelpers` and `cron.getYesterdayExpenses` (filters, property payloads, formatting, skip handling, budget alerts). Use it when changing service code.
-- `test/test-notion-queries.js` asserts the exact Notion requests behind `!recent`/`!top`/`!budget` (time pinned to Feb 2026 with fake timers) and the `budget.json` round trip with `fs` mocked — never write the real `budget.json` from a test.
-- `test/test-flows.js` covers the shared PO/wishlist step runner (ordering, validation, cancel, retry after a failed save).
-- `test/test-routing.js` drives the real `message` listener from `index.js` with `NotionService`, `receipt` and `featureConfig` mocked (toggle guard before OCR, `ReceiptError` replies).
-- Receipt tests: `test-receipt-errors.js` (error mapping, `handleReceiptMessage` contract), `test-receipt-parsing.js` (dates, totals, currency), `test-receipt-request.js` (idempotency headers, retry). They mock `axios` and set the Veryfi env vars before `require`, because `receipt.js` reads them at load.
-- `test-receipt.js` / `test-list-expenses.js` mock their own collaborators (`test-list-expenses.js` only tests its own mock). `test/fixtures/test.heic` is an unused sample image.
+- `jest.config.js` has `testMatch: ['**/test/**/*.test.js']`: only files named `*.test.js` run, so helpers/fixtures can live under `test/` without being executed. Name new tests `<subject>.test.js` in `test/unit/` or `test/e2e/`; files there `require('../../<module>')`.
+- `test/e2e/commands.test.js` and `test/unit/wishlist.test.js` mock `NotionService` with `jest.mock` — no network. They call exported handlers directly with a stub message `{ body, from, reply: jest.fn(), react: jest.fn() }`.
+- `test/unit/notion-service.test.js` is the opposite: it mocks `@notionhq/client` and exercises the **real** `NotionService`, `notionHelpers` and `cron.getYesterdayExpenses` (filters, property payloads, formatting, skip handling, budget alerts). Use it when changing service code.
+- `test/unit/notion-queries.test.js` asserts the exact Notion requests behind `!recent`/`!top`/`!budget` (time pinned to Feb 2026 with fake timers) and the `budget.json` round trip with `fs` mocked — never write the real `budget.json` from a test.
+- `test/unit/flows.test.js` covers the shared PO/wishlist step runner (ordering, validation, cancel, retry after a failed save).
+- `test/e2e/routing.test.js` drives the real `message` listener from `index.js` with `NotionService`, `receipt` and `featureConfig` mocked (toggle guard before OCR, `ReceiptError` replies).
+- Receipt tests (`test/unit/`): `receipt-errors.test.js` (error mapping, `handleReceiptMessage` contract), `receipt-parsing.test.js` (dates, totals, currency), `receipt-request.test.js` (idempotency headers, retry). They mock `axios` and set the Veryfi env vars before `require`, because `receipt.js` reads them at load.
+- `receipt.test.js` / `list-expenses.test.js` mock their own collaborators (`list-expenses.test.js` only tests its own mock). `test/fixtures/test.heic` is an unused sample image.
 - Handlers are tested by importing `../../handler`; `index.js` is safe to `require` (it exports `{ client }`) because `client.initialize()` is guarded.
 - When adding a command: add a handler test with the Notion mock extended for the new service method.
 
@@ -172,12 +172,12 @@ Never commit `.env`, `.wwebjs_auth/`, or real IDs/tokens.
 3. `config/featureConfig.js`: add a `commandKeyMap` entry (short key → that display string).
 4. `NotionService.js` (if data access is needed; reuse `notionHelpers.js`) and `handler.js`: implement and export the handler. For a read-only command that just replies with a string, use `replyWith(message, () => notionService.getX())`. For a multi-question flow, add a `*_FLOW` config with `steps` and reuse `handleFlowInput`.
 5. `index.js`: import the handler and add a `case COMMANDS.X` in `routeMessage` (or a prefix check in `handleNonCommandMessage`) guarded by `if (!isEnabled('<shortKey>')) return false;`.
-6. Tests: extend the `NotionService` mock and add a test in `test/e2e/e2e-commands.test.js`; add a real-service case to `test/test-notion-service.js` for new service methods.
+6. Tests: extend the `NotionService` mock and add a test in `test/e2e/commands.test.js`; add a real-service case to `test/unit/notion-service.test.js` for new service methods.
 7. Update README command table, this file, and (if user-visible) the help text via `config/feature.json`.
 
 ## Known issues / traps (verify before "fixing" — some may be intentional)
 
-- `getRecentExpenses`, `getTopCategories`, `getBudgetStatus` were switched to `notion.dataSources.query({ data_source_id })` to match the rest of the service. `test/test-notion-queries.js` pins the exact requests (data source id, current-month filter, sort, page size) against a mocked client, but this has not been verified against a live Notion workspace, so confirm `!recent`, `!top`, `!budget` manually.
+- `getRecentExpenses`, `getTopCategories`, `getBudgetStatus` were switched to `notion.dataSources.query({ data_source_id })` to match the rest of the service. `test/unit/notion-queries.test.js` pins the exact requests (data source id, current-month filter, sort, page size) against a mocked client, but this has not been verified against a live Notion workspace, so confirm `!recent`, `!top`, `!budget` manually.
 - `getRecentExpenses` filters to the current month before taking 10, so early in the month it returns fewer than 10.
 - `getMonthRange()` (used by `getMonthlyExpenses`/`getMonthlySummary`/`getRecentExpenses`/`getTopCategories`/`getBudgetStatus`) computes month bounds with the **host-local** `Date`, not `Asia/Jakarta`. `endDate` is the last day of the month at local 00:00 converted to UTC, so on a UTC+7 host it can fall on the previous UTC day — check month-boundary behavior before relying on it.
 - `getPOs` read property types for `Toko` and `Release Date` differ from `addPO` (see schema above).

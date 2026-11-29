@@ -129,7 +129,7 @@ Runs end-to-end tests that verify all commands work correctly in isolation. Cove
 
 #### Notes on the test suite
 
-All tests live in `test/` and run offline: Notion, Veryfi (`axios`), `fs` and the WhatsApp client are mocked, so no credentials, `.env` or sample image are needed. Run a single file with `npx jest test/test-receipt-request.js`. `test/fixtures/test.heic` is an unused sample image.
+All tests live in `test/` and run offline: Notion, Veryfi (`axios`), `fs` and the WhatsApp client are mocked, so no credentials, `.env` or sample image are needed. Run a single file with `npx jest test/unit/receipt-request.test.js`. `test/fixtures/test.heic` is an unused sample image.
 
 ### Commands
 
@@ -225,19 +225,22 @@ wa-bot/
 ├── jest.config.js              # Jest testing configuration
 ├── pnpm-workspace.yaml         # pnpm workspace config
 ├── CRON.md                     # Cron jobs documentation
-├── test/                       # Test suite
-│   ├── test-notion-service.js  # NotionService / helpers / cron summary (Notion client mocked)
-│   ├── test-flows.js           # PO and wishlist step-runner tests
-│   ├── test-list-expenses.js   # Notion integration tests
-│   ├── test-receipt.js         # Receipt processing tests
-│   ├── test-receipt-errors.js  # Receipt error mapping / ReceiptError contract
-│   ├── test-receipt-parsing.js # Receipt date, total and currency handling
-│   ├── test-receipt-request.js # Veryfi request: idempotency key, retry, timeout
-│   ├── test-routing.js         # index.js message routing (toggles, receipt errors)
-│   ├── test-price-validation.js# Price parsing tests
-│   ├── test-wishlist.js        # Wishlist functionality tests
-│   └── e2e/                    # End-to-end tests
-│       └── e2e-commands.test.js# Complete command flow tests
+├── test/                       # Test suite (*.test.js)
+│   ├── unit/                   # One module or flow at a time, collaborators mocked
+│   │   ├── notion-service.test.js   # NotionService / helpers / cron summary
+│   │   ├── notion-queries.test.js   # Exact Notion requests for !recent, !top, !budget
+│   │   ├── flows.test.js            # PO and wishlist step runner
+│   │   ├── receipt.test.js          # Receipt formatting / extraction
+│   │   ├── receipt-errors.test.js   # Receipt error mapping / ReceiptError contract
+│   │   ├── receipt-parsing.test.js  # Receipt date, total and currency handling
+│   │   ├── receipt-request.test.js  # Veryfi request: idempotency key, retry, timeout
+│   │   ├── list-expenses.test.js    # Expense listing
+│   │   ├── price-validation.test.js # Price parsing
+│   │   └── wishlist.test.js         # Wishlist handlers
+│   ├── e2e/
+│   │   ├── commands.test.js         # Complete command flows
+│   │   └── routing.test.js          # index.js message routing (toggles, receipt errors)
+│   └── fixtures/               # Sample files (test.heic)
 ├── AGENT.md                    # Agent context guide (source of truth for AI agents)
 ├── CLAUDE.md                   # Claude Code entry point (imports AGENT.md)
 ├── AGENTS.md                   # Generic agent entry point (points to AGENT.md)
