@@ -3,10 +3,19 @@ jest.mock('../NotionService', () => ({
     getCategories: jest.fn().mockResolvedValue(['Food']),
     addExpense: jest.fn()
 }));
-jest.mock('../receipt', () => ({
-    handleReceiptMessage: jest.fn(),
-    isImageMessage: jest.fn()
-}));
+jest.mock('../receipt', () => {
+    class ReceiptError extends Error {
+        constructor(message, cause) {
+            super(message);
+            this.cause = cause;
+        }
+    }
+    return {
+        ReceiptError,
+        handleReceiptMessage: jest.fn(),
+        isImageMessage: jest.fn()
+    };
+});
 jest.mock('../config/featureConfig', () => ({
     isEnabled: jest.fn().mockReturnValue(true),
     getHelpMessage: jest.fn().mockReturnValue('HELP')
@@ -14,7 +23,7 @@ jest.mock('../config/featureConfig', () => ({
 
 process.env.WHITELISTED_NUMBERS = '6281234';
 
-const { handleReceiptMessage, isImageMessage } = require('../receipt');
+const { handleReceiptMessage, isImageMessage, ReceiptError } = require('../receipt');
 const { isEnabled } = require('../config/featureConfig');
 const { client } = require('../index');
 const handler = require('../handler');
@@ -70,6 +79,33 @@ describe('receipt routing', () => {
         expect(message.reply).toHaveBeenCalledWith('RECEIPT DETAILS');
         expect(handler.pendingExpenses.get(USER)).toMatchObject({ isReceipt: true, phase: 'confirmDescription' });
         expect(message.react).toHaveBeenCalledWith('✅');
+    });
+
+    test('a receipt failure replies with its user-facing message instead of the help text', async () => {
+        isImageMessage.mockReturnValue(true);
+        handleReceiptMessage.mockRejectedValue(new ReceiptError('RATE LIMITED', new Error('429')));
+        jest.spyOn(console, 'error').mockImplementation(() => {});
+        const message = stubMessage('', { hasMedia: true, type: 'image' });
+
+        await dispatch(message);
+
+        expect(message.reply).toHaveBeenCalledTimes(1);
+        expect(message.reply).toHaveBeenCalledWith('RATE LIMITED');
+        expect(message.react).not.toHaveBeenCalledWith('✅');
+        expect(handler.pendingExpenses.has(USER)).toBe(false);
+        console.error.mockRestore();
+    });
+
+    test('an unexpected error from the receipt service still reaches the generic error handler', async () => {
+        isImageMessage.mockReturnValue(true);
+        handleReceiptMessage.mockRejectedValue(new Error('boom'));
+        jest.spyOn(console, 'error').mockImplementation(() => {});
+        const message = stubMessage('', { hasMedia: true, type: 'image' });
+
+        await dispatch(message);
+
+        expect(message.reply).toHaveBeenCalledWith('Error: boom');
+        console.error.mockRestore();
     });
 
     test('plain text is still parsed as an expense when receipts are disabled', async () => {

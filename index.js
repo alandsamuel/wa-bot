@@ -27,7 +27,7 @@ const {
     handleBudgetCommand
 } = require('./handler');
 const { initializeCron, stopCron, sendDailySummary } = require('./cron');
-const { handleReceiptMessage, isImageMessage } = require('./receipt');
+const { handleReceiptMessage, isImageMessage, ReceiptError } = require('./receipt');
 
 const client = new Client(config.clientOptions);
 
@@ -108,7 +108,18 @@ async function handleNonCommandMessage(message, userId, text) {
     if (isImageMessage(message) && !isEnabled('receipt')) return false;
 
     // Try to process as receipt if image is sent
-    const receiptResult = await handleReceiptMessage(message);
+    let receiptResult;
+    try {
+        receiptResult = await handleReceiptMessage(message);
+    } catch (error) {
+        if (!(error instanceof ReceiptError)) throw error;
+        // Receipt failures carry a user-facing message; tell the user instead of
+        // silently falling through to the expense parser (which would reply with the help text).
+        console.error(MESSAGES.RECEIPT_ERROR, error.cause?.message || error.message);
+        await message.reply(error.message);
+        return false;
+    }
+
     if (receiptResult) {
         await startReceiptFlow(message, userId, receiptResult);
     } else {

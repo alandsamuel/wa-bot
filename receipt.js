@@ -1,7 +1,39 @@
 const axios = require('axios');
-const { TIMEZONE } = require('./constants');
+const { MESSAGES, TIMEZONE } = require('./constants');
 const moment = require('moment-timezone');
 require('dotenv').config();
+
+/**
+ * A receipt failure whose `message` is safe to show to the user as-is.
+ * `cause` keeps the original error for logging.
+ */
+class ReceiptError extends Error {
+    constructor(userMessage, cause) {
+        super(userMessage);
+        this.name = 'ReceiptError';
+        this.cause = cause;
+    }
+}
+
+/** Maps a failed Veryfi request (axios error) to a ReceiptError with an actionable message. */
+function toReceiptError(error) {
+    const status = error.response?.status;
+    const timedOut = error.code === 'ECONNABORTED' || error.code === 'ETIMEDOUT';
+
+    let userMessage = MESSAGES.RECEIPT_FAILED;
+    if (status === 401 || status === 403) {
+        userMessage = MESSAGES.RECEIPT_NOT_CONFIGURED;
+    } else if (status === 429) {
+        userMessage = MESSAGES.RECEIPT_RATE_LIMITED;
+    } else if (status === 413) {
+        userMessage = MESSAGES.RECEIPT_IMAGE_TOO_LARGE;
+    } else if (status === 400) {
+        userMessage = MESSAGES.RECEIPT_UNREADABLE;
+    } else if (timedOut || [499, 503, 504].includes(status)) {
+        userMessage = MESSAGES.RECEIPT_UNAVAILABLE;
+    }
+    return new ReceiptError(userMessage, error);
+}
 
 // Veryfi API Configuration
 const VERYFI_API_URL = 'https://api.veryfi.com/api/v8/partner/documents';
@@ -24,14 +56,18 @@ function isImageMessage(message) {
  * Downloads media from WhatsApp message
  * @param {Object} message - WhatsApp message object
  * @returns {Promise<Buffer>} Media buffer
+ * @throws {ReceiptError} when the download fails or returns no data
  */
 async function downloadMediaFromMessage(message) {
     try {
         const media = await message.downloadMedia();
-        return media.data ? Buffer.from(media.data, 'base64') : null;
+        if (!media?.data) {
+            throw new Error('WhatsApp returned no media data');
+        }
+        return Buffer.from(media.data, 'base64');
     } catch (error) {
         console.error('Error downloading media from message:', error);
-        throw new Error('Failed to download image from message');
+        throw new ReceiptError(MESSAGES.RECEIPT_DOWNLOAD_FAILED, error);
     }
 }
 
@@ -53,7 +89,8 @@ function bufferToBase64(buffer) {
 async function processReceiptWithVeryfi(imageBuffer, fileName) {
     try {
         if (!VERYFI_CLIENT_ID || !VERYFI_AUTHORIZATION) {
-            throw new Error('Missing Veryfi credentials in environment variables');
+            console.error('Missing Veryfi credentials in environment variables');
+            throw new ReceiptError(MESSAGES.RECEIPT_NOT_CONFIGURED);
         }
 
         // Convert buffer to base64
@@ -85,11 +122,14 @@ async function processReceiptWithVeryfi(imageBuffer, fileName) {
 
         return response.data;
     } catch (error) {
+        if (error instanceof ReceiptError) {
+            throw error;
+        }
         console.error('Error processing receipt with Veryfi:', error.message);
         if (error.response) {
             console.error('Veryfi API error:', error.response.status, error.response.data);
         }
-        throw new Error(`Failed to process receipt: ${error.message}`);
+        throw toReceiptError(error);
     }
 }
 
@@ -153,26 +193,22 @@ function extractReceiptForNotion(receiptData) {
  * Main handler for receipt processing from WhatsApp message
  * Returns extracted data without storing to Notion
  * @param {Object} message - WhatsApp message object
- * @returns {Promise<Object|null>} Extracted receipt data or null if not an image
+ * @returns {Promise<Object|null>} Extracted receipt data, or null if the message is not an image
+ * @throws {ReceiptError} for any failure once an image was detected; its message is user-facing
  */
 async function handleReceiptMessage(message) {
-    try {
-        // Check if message contains an image
-        if (!isImageMessage(message)) {
-            return null; // Not an image, don't process
-        }
+    // Check if message contains an image
+    if (!isImageMessage(message)) {
+        return null; // Not an image, don't process
+    }
 
+    try {
         // Send processing indicator
         await message.react('⏳');
 
         // Download media from message
         console.log('Downloading media from WhatsApp message...');
         const imageBuffer = await downloadMediaFromMessage(message);
-
-        if (!imageBuffer) {
-            await message.react('❌');
-            return 'Failed to download image. Please try again.';
-        }
 
         // Get filename from message
         const fileName = message.filename || `receipt_${Date.now()}.jpg`;
@@ -196,11 +232,13 @@ async function handleReceiptMessage(message) {
     } catch (error) {
         console.error('Error in handleReceiptMessage:', error);
         await message.react('❌');
-        return null;
+        throw error instanceof ReceiptError ? error : new ReceiptError(MESSAGES.RECEIPT_FAILED, error);
     }
 }
 
 module.exports = {
+    ReceiptError,
+    toReceiptError,
     handleReceiptMessage,
     isImageMessage,
     downloadMediaFromMessage,

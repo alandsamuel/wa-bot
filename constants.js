@@ -129,6 +129,13 @@ const MESSAGES = {
     RECEIPT_PROCESSING: '⏳ Processing receipt...',
     RECEIPT_PROCESSED: '✅ Receipt processed successfully!',
     RECEIPT_ERROR: '❌ Error processing receipt:',
+    RECEIPT_DOWNLOAD_FAILED: '❌ I could not download that image from WhatsApp. Please send it again.',
+    RECEIPT_NOT_CONFIGURED: '❌ Receipt scanning is not set up correctly (Veryfi credentials were rejected or are missing). Please check the bot configuration.',
+    RECEIPT_RATE_LIMITED: '❌ Receipt scanning is busy right now. Please try again in a minute.',
+    RECEIPT_IMAGE_TOO_LARGE: '❌ That image is too large to scan. Please send a smaller or compressed photo.',
+    RECEIPT_UNREADABLE: '❌ The scanner could not read that image. Please send a clearer photo of the receipt.',
+    RECEIPT_UNAVAILABLE: '❌ The receipt scanner timed out or is unavailable. Please try again in a moment.',
+    RECEIPT_FAILED: '❌ Something went wrong while scanning the receipt. Please try again, or enter the expense manually.',
     RECEIPT_STORED: '✅ Receipt stored: {vendor} - Rp. {amount}\n📁 Category: {category}',
 
     // Errors
