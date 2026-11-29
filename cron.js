@@ -52,14 +52,17 @@ async function getYesterdayExpenses() {
     }
 }
 
-async function sendExpenseReminder(client) {
-    const message = MESSAGES.EXPENSE_REMINDER;
-    const whitelistNumbers = process.env.WHITELISTED_NUMBERS.split(',');
-    for (const number of whitelistNumbers) {
-        const chatId = number.trim() + '@c.us';
-        await client.sendMessage(chatId, message);
-        console.log(`✅ Expense reminder sent to ${number}`);
+/** Sends `text` to every whitelisted number; `label` is only used for logging. */
+async function sendToWhitelistedNumbers(client, text, label) {
+    const numbers = process.env.WHITELISTED_NUMBERS.split(',');
+    for (const number of numbers) {
+        await client.sendMessage(`${number.trim()}@c.us`, text);
+        console.log(`✅ ${label} sent to ${number}`);
     }
+}
+
+async function sendExpenseReminder(client) {
+    await sendToWhitelistedNumbers(client, MESSAGES.EXPENSE_REMINDER, 'Expense reminder');
 }
 
 async function sendDailySummary(client) {
@@ -73,12 +76,7 @@ async function sendDailySummary(client) {
         const yesterdayExpenses = await getYesterdayExpenses();
         console.log('📊 Daily summary message:', yesterdayExpenses);
 
-        const whitelistNumbers = process.env.WHITELISTED_NUMBERS.split(',');
-        for (const number of whitelistNumbers) {
-            const chatId = number.trim() + '@c.us';
-            await client.sendMessage(chatId, yesterdayExpenses);
-            console.log(`✅ Daily summary sent to ${number}`);
-        }
+        await sendToWhitelistedNumbers(client, yesterdayExpenses, 'Daily summary');
     } catch (error) {
         console.error('❌ Error in daily summary cron:', error);
     }
