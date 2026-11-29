@@ -3,8 +3,10 @@
 const mockQuery = jest.fn();
 
 jest.mock('@notionhq/client', () => ({
-    // No `databases` object on purpose: any leftover databases.query() call would throw.
+    // databases.query is absent on purpose (any leftover call would throw); databases.retrieve rejects because
+    // the ids below are data source ids already (see notion-id-resolution.test.js for database ids).
     Client: jest.fn().mockImplementation(() => ({
+        databases: { retrieve: () => Promise.reject(Object.assign(new Error('not a database'), { code: 'object_not_found' })) },
         dataSources: { query: (...args) => mockQuery(...args) },
         pages: { create: jest.fn() }
     }))

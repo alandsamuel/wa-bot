@@ -4,6 +4,8 @@ const mockCreate = jest.fn().mockResolvedValue({ id: 'new-page' });
 
 jest.mock('@notionhq/client', () => ({
     Client: jest.fn().mockImplementation(() => ({
+        // The ids in these tests are data source ids already, so databases.retrieve rejects like Notion does.
+        databases: { retrieve: () => Promise.reject(Object.assign(new Error('not a database'), { code: 'object_not_found' })) },
         dataSources: { query: (...args) => mockQuery(...args) },
         pages: { create: (...args) => mockCreate(...args) }
     }))
@@ -215,7 +217,7 @@ describe('NotionService PO and wishlist', () => {
     test('addPO omits skipped optional fields', async () => {
         await notionService.addPO({ name: 'Figure', toko: 'Toko X', links: 'skip', releaseDate: 'SKIP', fullPrice: 500000, dp: 100000 });
         const { parent, properties } = mockCreate.mock.calls[0][0];
-        expect(parent).toEqual({ database_id: 'po-ds' });
+        expect(parent).toEqual({ data_source_id: 'po-ds' });
         expect(properties[PO_PROPERTIES.LINKS]).toBeUndefined();
         expect(properties[PO_PROPERTIES.RELEASE_DATE]).toBeUndefined();
         expect(properties[PO_PROPERTIES.TOKO]).toEqual({ select: { name: 'Toko X' } });
