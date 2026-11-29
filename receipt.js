@@ -40,6 +40,14 @@ const VERYFI_API_URL = 'https://api.veryfi.com/api/v8/partner/documents';
 const VERYFI_CLIENT_ID = process.env.VERYFI_CLIENT_ID;
 const VERYFI_AUTHORIZATION = process.env.VERYFI_AUTHORIZATION;
 
+// Veryfi processes synchronously and answers 504 after 120 s, so wait slightly longer than that
+// instead of giving up at 30 s on a request Veryfi may still complete (and bill).
+const VERYFI_TIMEOUT_MS = 130000;
+const RETRYABLE_STATUSES = [429, 499, 503, 504];
+const DEFAULT_RETRY_DELAY_MS = 2000;
+const MAX_RETRY_DELAY_MS = 10000;
+const MAX_IDEMPOTENCY_KEY_LENGTH = 255;
+
 // The bot tracks IDR; Veryfi reports other currencies as-is, so they are flagged to the user
 const DEFAULT_CURRENCY = 'IDR';
 
@@ -83,13 +91,44 @@ function bufferToBase64(buffer) {
     return buffer.toString('base64');
 }
 
+/** True for failures that are worth one more try: throttling, overload/timeouts, dropped connections. */
+function isRetryable(error) {
+    const status = error.response?.status;
+    if (status) return RETRYABLE_STATUSES.includes(status);
+    return true; // no response at all: timeout or network error
+}
+
+/** Delay before retrying: Veryfi's `retry-after` on a 429 (capped), else the default. */
+function retryDelayFor(error, defaultDelayMs) {
+    const retryAfterSeconds = Number(error.response?.headers?.['retry-after']);
+    if (retryAfterSeconds > 0) {
+        return Math.min(retryAfterSeconds * 1000, MAX_RETRY_DELAY_MS);
+    }
+    return defaultDelayMs;
+}
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
 /**
  * Processes receipt image with Veryfi API
+ *
+ * Veryfi bills per document, and a request that times out client-side may still have been
+ * processed. When an `idempotencyKey` is given it is sent as the `Idempotency-Key` header, which
+ * makes a retry of the same upload safe (no second charge, no duplicate document), so one retry
+ * is attempted for transient failures. Without a key no retry is made.
+ *
  * @param {Buffer} imageBuffer - Image file buffer
  * @param {string} fileName - Name of the file
+ * @param {Object} [options]
+ * @param {string} [options.idempotencyKey] - Stable per-upload key (also used as `external_id`)
+ * @param {number} [options.retryDelayMs] - Delay before the retry when Veryfi gives no `retry-after`
  * @returns {Promise<Object>} Extracted receipt data from Veryfi
+ * @throws {ReceiptError}
  */
-async function processReceiptWithVeryfi(imageBuffer, fileName) {
+async function processReceiptWithVeryfi(imageBuffer, fileName, options = {}) {
+    const { retryDelayMs = DEFAULT_RETRY_DELAY_MS } = options;
+    const idempotencyKey = options.idempotencyKey ? String(options.idempotencyKey).slice(0, MAX_IDEMPOTENCY_KEY_LENGTH) : undefined;
+
     try {
         if (!VERYFI_CLIENT_ID || !VERYFI_AUTHORIZATION) {
             console.error('Missing Veryfi credentials in environment variables');
@@ -109,19 +148,37 @@ async function processReceiptWithVeryfi(imageBuffer, fileName) {
             auto_delete: false,
             boost_mode: false,
             confidence_details: true,
-            bounding_boxes: false
+            bounding_boxes: false,
+            country: 'ID' // OCR hint: Indonesian receipts (IDR, DD/MM/YYYY dates)
         };
+        if (idempotencyKey) {
+            payload.external_id = idempotencyKey;
+        }
 
-        // Make API request to Veryfi
-        const response = await axios.post(VERYFI_API_URL, payload, {
-            headers: {
-                'Content-Type': 'application/json',
-                'Accept': 'application/json',
-                'CLIENT-ID': VERYFI_CLIENT_ID,
-                'Authorization': `apikey ${VERYFI_AUTHORIZATION}`
-            },
-            timeout: 30000 // 30 second timeout
-        });
+        const headers = {
+            'Content-Type': 'application/json',
+            'Accept': 'application/json',
+            'CLIENT-ID': VERYFI_CLIENT_ID,
+            'Authorization': `apikey ${VERYFI_AUTHORIZATION}`
+        };
+        if (idempotencyKey) {
+            headers['Idempotency-Key'] = idempotencyKey;
+        }
+
+        const request = () => axios.post(VERYFI_API_URL, payload, { headers, timeout: VERYFI_TIMEOUT_MS });
+
+        let response;
+        try {
+            response = await request();
+        } catch (error) {
+            if (!idempotencyKey || !isRetryable(error)) {
+                throw error;
+            }
+            const delay = retryDelayFor(error, retryDelayMs);
+            console.warn(`Veryfi request failed (${error.response?.status || error.code || error.message}); retrying once in ${delay}ms`);
+            await sleep(delay);
+            response = await request();
+        }
 
         return response.data;
     } catch (error) {
@@ -238,7 +295,10 @@ async function handleReceiptMessage(message) {
 
         // Process receipt with Veryfi
         console.log('Processing receipt with Veryfi API...');
-        const receiptData = await processReceiptWithVeryfi(imageBuffer, fileName);
+        // The WhatsApp message id is stable, so it keys Veryfi's idempotency for this one upload
+        const receiptData = await processReceiptWithVeryfi(imageBuffer, fileName, {
+            idempotencyKey: message.id?._serialized
+        });
 
         // Extract data for Notion
         const receiptForNotion = extractReceiptForNotion(receiptData);
