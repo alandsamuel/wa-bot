@@ -1,3 +1,9 @@
+// Timezone used for dates, cron jobs and receipt fallbacks
+const TIMEZONE = 'Asia/Jakarta';
+
+// Value that lets the user skip an optional flow question
+const SKIP_KEYWORD = 'skip';
+
 // Commands
 const COMMANDS = {
     LIST: '!list',
@@ -5,7 +11,10 @@ const COMMANDS = {
     CANCEL: 'cancel',
     NOTION_LINK: '!notionlink',
     PO: '!po',
+    PO_LIST: '!po list',
     WISHLIST: '!wishlist',
+    WISHLIST_LIST: '!wishlist list',
+    SUMMARIZE: '!summarize',
     TEST_CRON: '!testcron',
     SEARCH: '!search',
     RECENT: '!recent',
@@ -67,6 +76,8 @@ const MESSAGES = {
     AUTH_FAILURE: 'AUTHENTICATION FAILURE:',
     DISCONNECTED: 'Bot Disconnected:',
     MESSAGE_RECEIVED: '=== MESSAGE RECEIVED ===',
+    TEST_CRON_START: '🧪 Testing daily summary...',
+    TEST_CRON_DONE: '✅ Daily summary test complete!',
     NOTION_LINK_RESPONSE: `Here is your Notion link: ${NOTION_LINK}`,
 
     // Expense handling
@@ -83,7 +94,6 @@ const MESSAGES = {
     INVALID_CATEGORY_RESPONSE: '❌ Invalid category!\n\nAvailable categories:\n{categories}\n\nPlease enter a valid category:\n\nor type \'cancel\' to abort.',
     EXPENSE_ADDED: '✅ Expense added: {amount} - {description}\n📁 Category: {category}',
     EXPENSE_DETECTED_PROMPT: '📝 Expense detected: {description}\n💰 Amount: {amount}\n\nAvailable categories:\n{categories}\n\nPlease enter the category: \n or type \'cancel\' to abort.',
-    HELP_MESSAGE: '💡 Commands:\n• Type expense with amount: "makan nasi padang 20000"\n• !list - List monthly expenses\n• !today - Today\'s expenses\n• !recent - Show last 10 expenses\n• !top - Top spending categories\n• !summarize - Monthly summary by category\n• !search <term> - Search expenses by description\n• !budget - Show budget status\n• !budget <amount> - Set monthly budget\n• !po - Add pre-order (PO)\n• !po list - List all pre-orders\n• !wishlist - Add wishlist item\n• !wishlist list - List all wishlist items\n• !notionlink - Get Notion database link\n• Send receipt image - Process receipt with Veryfi\n• cancel - Cancel pending input',
 
     // Wishlist
     WISHLIST_WELCOME: '🛍️ Welcome to Wishlist!\n\nPlease provide the following details:\n\n1️⃣ Item Name: ',
@@ -115,6 +125,7 @@ const MESSAGES = {
     NO_SEARCH_RESULTS: 'No expenses found matching "{term}".',
 
     // Receipt handling
+    RECEIPT_ASKING_DESCRIPTION: '📝 What will we call this transaction are :\n(or type \'cancel\' to abort)',
     RECEIPT_PROCESSING: '⏳ Processing receipt...',
     RECEIPT_PROCESSED: '✅ Receipt processed successfully!',
     RECEIPT_ERROR: '❌ Error processing receipt:',
@@ -136,6 +147,8 @@ const MESSAGES = {
     PO_ASKING_DP: '6️⃣ Down Payment/DP (e.g., 100000 or 100k): ',
     PO_ADDED: '✅ Pre-order added successfully!\n\n📦 Item: {name}\n🏪 Toko: {toko}\n💰 Full Price: Rp. {fullPrice}',
     PO_CANCELLED: '❌ Pre-order addition cancelled.',
+    PO_INVALID_FULL_PRICE: '❌ Please enter a valid number for Full Price (e.g., 500000 or 500k)',
+    PO_INVALID_DP: '❌ Please enter a valid number for DP (e.g., 100000 or 100k)',
     NO_POS_FOUND: 'No pre-orders found.',
     POS_HEADER: 'Here are your ongoing pre-orders:',
     PO_ITEM: '📦 {name}\n🏪 {toko}\n💰 Full: Rp. {fullPrice} | DP: Rp. {dp} | Pelunas: Rp. {pelunas}\n📅 Release: {releaseDate}\n✈️ Arrived: {arrived}\n',
@@ -168,6 +181,8 @@ const DATE_FORMAT_OPTIONS = {
 };
 
 module.exports = {
+    TIMEZONE,
+    SKIP_KEYWORD,
     COMMANDS,
     REACTIONS,
     NOTION_PROPERTIES,
