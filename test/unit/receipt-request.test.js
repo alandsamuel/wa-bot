@@ -151,3 +151,45 @@ describe('handleReceiptMessage', () => {
         expect(axios.post.mock.calls[0][2].headers['Idempotency-Key']).toBe('false_6281@c.us_3EB0');
     });
 });
+
+describe('debug logging', () => {
+    const logger = require('../../logger');
+
+    afterEach(() => logger.setLevel(null));
+
+    test('debug output summarizes the request and response without secrets, payload or OCR text', async () => {
+        logger.setLevel('debug');
+        axios.post.mockResolvedValueOnce({
+            status: 201,
+            data: {
+                id: 42,
+                vendor: { name: { value: 'Indomaret' } },
+                total: { value: 15000, score: 0.98 },
+                ocr_text: 'SECRET OCR TEXT 4111111111111111',
+                img_url: 'https://private.example/receipt.jpg',
+                line_items: [{}, {}]
+            }
+        });
+
+        await receipt.processReceiptWithVeryfi(buffer, 'r.jpg', { idempotencyKey: 'key-1' });
+
+        const output = JSON.stringify(console.log.mock.calls);
+        expect(output).toContain('Veryfi request attempt 1');
+        expect(output).toContain('Veryfi responded 201');
+        expect(output).toContain('Indomaret');
+        expect(output).toContain('"lineItems":2');
+        expect(output).not.toContain('user:key');
+        expect(output).not.toContain(buffer.toString('base64'));
+        expect(output).not.toContain('SECRET OCR TEXT');
+        expect(output).not.toContain('private.example');
+    });
+
+    test('nothing is logged at debug level by default', async () => {
+        axios.post.mockResolvedValueOnce({ status: 201, data: { id: 1 } });
+
+        await receipt.processReceiptWithVeryfi(buffer, 'r.jpg', { idempotencyKey: 'key-1' });
+
+        const debugLines = console.log.mock.calls.filter(([line]) => String(line).includes(' DEBUG '));
+        expect(debugLines).toEqual([]);
+    });
+});

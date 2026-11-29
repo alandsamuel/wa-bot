@@ -2,6 +2,7 @@ const cron = require('node-cron');
 const moment = require('moment-timezone');
 const notionService = require('./NotionService');
 const { MESSAGES, TIMEZONE } = require('./constants');
+const logger = require('./logger');
 const { addThousandSeparator } = require('./helper');
 const { groupByCategory } = require('./notionHelpers');
 
@@ -47,7 +48,7 @@ async function getYesterdayExpenses() {
 
         return message;
     } catch (error) {
-        console.error(MESSAGES.ERROR_HANDLER, error);
+        logger.error(MESSAGES.ERROR_HANDLER, error);
         throw new Error(MESSAGES.FAILED_RETRIEVE_EXPENSES);
     }
 }
@@ -57,7 +58,7 @@ async function sendToWhitelistedNumbers(client, text, label) {
     const numbers = process.env.WHITELISTED_NUMBERS.split(',');
     for (const number of numbers) {
         await client.sendMessage(`${number.trim()}@c.us`, text);
-        console.log(`✅ ${label} sent to ${number}`);
+        logger.info(`✅ ${label} sent to ${number}`);
     }
 }
 
@@ -66,25 +67,25 @@ async function sendExpenseReminder(client) {
 }
 
 async function sendDailySummary(client) {
-    console.log('⏰ Running daily summary cron job...');
+    logger.info('⏰ Running daily summary cron job...');
     try {
         if (!process.env.WHITELISTED_NUMBERS) {
-            console.error('❌ WHITELISTED_NUMBERS not set');
+            logger.error('❌ WHITELISTED_NUMBERS not set');
             return;
         }
 
         const yesterdayExpenses = await getYesterdayExpenses();
-        console.log('📊 Daily summary message:', yesterdayExpenses);
+        logger.debug('📊 Daily summary message:', yesterdayExpenses);
 
         await sendToWhitelistedNumbers(client, yesterdayExpenses, 'Daily summary');
     } catch (error) {
-        console.error('❌ Error in daily summary cron:', error);
+        logger.error('❌ Error in daily summary cron:', error);
     }
 }
 
 function initializeCron(client) {
     if (scheduledTask) {
-        console.log('Cron job already initialized');
+        logger.warn('Cron job already initialized');
         return;
     }
 
@@ -93,16 +94,16 @@ function initializeCron(client) {
     }, { timezone: TIMEZONE });
 
     reminderTask = cron.schedule(REMINDER_CRON_SCHEDULE, async () => {
-        console.log('⏰ Running expense reminder cron job...');
+        logger.info('⏰ Running expense reminder cron job...');
         try {
             await sendExpenseReminder(client);
         } catch (error) {
-            console.error('❌ Error in expense reminder cron:', error);
+            logger.error('❌ Error in expense reminder cron:', error);
         }
     }, { timezone: TIMEZONE });
 
-    console.log(`✅ Daily summary cron: Runs every day at 00:00 ${TIMEZONE} timezone (${CRON_SCHEDULE})`);
-    console.log(`✅ Expense reminder cron: Runs every day at 23:00 ${TIMEZONE} timezone (${REMINDER_CRON_SCHEDULE})`);
+    logger.info(`✅ Daily summary cron: Runs every day at 00:00 ${TIMEZONE} timezone (${CRON_SCHEDULE})`);
+    logger.info(`✅ Expense reminder cron: Runs every day at 23:00 ${TIMEZONE} timezone (${REMINDER_CRON_SCHEDULE})`);
 }
 
 function stopCron() {
@@ -116,7 +117,7 @@ function stopCron() {
         reminderTask.destroy();
         reminderTask = null;
     }
-    console.log('Cron jobs stopped');
+    logger.info('Cron jobs stopped');
 }
 
 module.exports = {

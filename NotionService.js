@@ -1,6 +1,7 @@
 const { Client } = require('@notionhq/client');
 const { NOTION_PROPERTIES, PO_PROPERTIES, WISHLIST_PROPERTIES, DATE_LOCALE, MESSAGES, DATE_FORMAT_OPTIONS } = require('./constants');
 const { addThousandSeparator } = require('./helper');
+const logger = require('./logger');
 const {
     getMonthRange,
     getDayRange,
@@ -42,8 +43,31 @@ class NotionService {
     // ---------- Query helpers ----------
 
     /** Runs a data source query and returns the raw Notion response. */
-    queryDataSource(dataSourceId, params = {}) {
-        return this.notion.dataSources.query({ data_source_id: dataSourceId, ...params });
+    async queryDataSource(dataSourceId, params = {}) {
+        const startedAt = Date.now();
+        logger.debug(`Notion query data_source_id=${dataSourceId}`, params);
+        try {
+            const response = await this.notion.dataSources.query({ data_source_id: dataSourceId, ...params });
+            logger.debug(`Notion query returned ${response.results?.length ?? 0} row(s) in ${Date.now() - startedAt}ms (has_more=${Boolean(response.has_more)})`);
+            return response;
+        } catch (error) {
+            logger.debug(`Notion query failed after ${Date.now() - startedAt}ms: ${error.code || ''} ${error.status || ''} ${error.message}`);
+            throw error;
+        }
+    }
+
+    /** Creates a page under `parent` and logs the request (property payload only, never the token). */
+    async createPage(label, parent, properties) {
+        const startedAt = Date.now();
+        logger.debug(`Notion create page (${label})`, { parent, properties });
+        try {
+            const page = await this.notion.pages.create({ parent, properties });
+            logger.debug(`Notion create page (${label}) ok in ${Date.now() - startedAt}ms, id=${page?.id}`);
+            return page;
+        } catch (error) {
+            logger.debug(`Notion create page (${label}) failed after ${Date.now() - startedAt}ms: ${error.code || ''} ${error.status || ''} ${error.message}`);
+            throw error;
+        }
     }
 
     /** Queries expenses between two ISO dates (inclusive) and returns parsed rows. */
@@ -91,26 +115,23 @@ class NotionService {
 
             return message;
         } catch (error) {
-            console.error(MESSAGES.ERROR_HANDLER, error);
+            logger.error(MESSAGES.ERROR_HANDLER, error);
             throw new Error(MESSAGES.FAILED_RETRIEVE_EXPENSES);
         }
     }
 
     async addExpense({ amount, category, description, date }) {
         try {
-            await this.notion.pages.create({
-                parent: { data_source_id: this.dataSourceId },
-                properties: {
-                    [NOTION_PROPERTIES.NAME]: titleProp(description),
-                    [NOTION_PROPERTIES.AMOUNT]: numberProp(amount),
-                    [NOTION_PROPERTIES.CATEGORY]: selectProp(category),
-                    [NOTION_PROPERTIES.DATE]: dateProp(toLocalDateString(date))
-                }
+            await this.createPage('expense', { data_source_id: this.dataSourceId }, {
+                [NOTION_PROPERTIES.NAME]: titleProp(description),
+                [NOTION_PROPERTIES.AMOUNT]: numberProp(amount),
+                [NOTION_PROPERTIES.CATEGORY]: selectProp(category),
+                [NOTION_PROPERTIES.DATE]: dateProp(toLocalDateString(date))
             });
 
             return MESSAGES.EXPENSE_ADDED.replace('{amount}', amount).replace('{description}', description);
         } catch (error) {
-            console.error(MESSAGES.ERROR_HANDLER, error);
+            logger.error(MESSAGES.ERROR_HANDLER, error);
             throw new Error(MESSAGES.FAILED_ADD_EXPENSE);
         }
     }
@@ -136,7 +157,7 @@ class NotionService {
 
             return Array.from(categories);
         } catch (error) {
-            console.error(MESSAGES.ERROR_HANDLER, error);
+            logger.error(MESSAGES.ERROR_HANDLER, error);
             throw new Error(MESSAGES.FAILED_FETCH_CATEGORIES);
         }
     }
@@ -161,7 +182,7 @@ class NotionService {
                 expenses
             };
         } catch (error) {
-            console.error(MESSAGES.ERROR_HANDLER, error);
+            logger.error(MESSAGES.ERROR_HANDLER, error);
             throw new Error(MESSAGES.FAILED_RETRIEVE_EXPENSES);
         }
     }
@@ -181,7 +202,7 @@ class NotionService {
                 period: monthYear
             };
         } catch (error) {
-            console.error(MESSAGES.ERROR_HANDLER, error);
+            logger.error(MESSAGES.ERROR_HANDLER, error);
             throw new Error(MESSAGES.FAILED_RETRIEVE_EXPENSES);
         }
     }
@@ -214,7 +235,7 @@ class NotionService {
 
             return message;
         } catch (error) {
-            console.error(MESSAGES.ERROR_HANDLER, error);
+            logger.error(MESSAGES.ERROR_HANDLER, error);
             throw new Error(MESSAGES.FAILED_RETRIEVE_EXPENSES);
         }
     }
@@ -238,7 +259,7 @@ class NotionService {
 
             return message;
         } catch (error) {
-            console.error(MESSAGES.ERROR_HANDLER, error);
+            logger.error(MESSAGES.ERROR_HANDLER, error);
             throw new Error(MESSAGES.FAILED_RETRIEVE_EXPENSES);
         }
     }
@@ -268,7 +289,7 @@ class NotionService {
 
             return message;
         } catch (error) {
-            console.error(MESSAGES.ERROR_HANDLER, error);
+            logger.error(MESSAGES.ERROR_HANDLER, error);
             throw new Error(MESSAGES.FAILED_RETRIEVE_EXPENSES);
         }
     }
@@ -309,7 +330,7 @@ class NotionService {
 
             return message;
         } catch (error) {
-            console.error(MESSAGES.ERROR_HANDLER, error);
+            logger.error(MESSAGES.ERROR_HANDLER, error);
             throw new Error(MESSAGES.FAILED_RETRIEVE_POS);
         }
     }
@@ -330,19 +351,14 @@ class NotionService {
             // Note: Pelunas, Status Lunas, and Arrived are formula/calculated fields in Notion
             // They don't need to be set here as they're automatically calculated
 
-            console.log('Creating PO with properties:', properties);
-
-            await this.notion.pages.create({
-                parent: { database_id: this.poDatabaseId },
-                properties
-            });
+            await this.createPage('PO', { database_id: this.poDatabaseId }, properties);
 
             return MESSAGES.PO_ADDED
                 .replace('{name}', poData.name)
                 .replace('{toko}', poData.toko)
                 .replace('{fullPrice}', poData.fullPrice);
         } catch (error) {
-            console.error(MESSAGES.ERROR_HANDLER, error);
+            logger.error(MESSAGES.ERROR_HANDLER, error);
             throw new Error(MESSAGES.FAILED_ADD_PO);
         }
     }
@@ -362,7 +378,7 @@ class NotionService {
 
             return response.results.length > 0;
         } catch (error) {
-            console.error(MESSAGES.ERROR_HANDLER, error);
+            logger.error(MESSAGES.ERROR_HANDLER, error);
             throw new Error(MESSAGES.FAILED_CHECK_DUPLICATE_WISHLIST);
         }
     }
@@ -402,7 +418,7 @@ class NotionService {
 
             return message;
         } catch (error) {
-            console.error(MESSAGES.ERROR_HANDLER, error);
+            logger.error(MESSAGES.ERROR_HANDLER, error);
             throw new Error(MESSAGES.FAILED_RETRIEVE_WISHLIST);
         }
     }
@@ -420,18 +436,13 @@ class NotionService {
             setOptionalProperty(properties, WISHLIST_PROPERTIES.PRIORITY, wishlistData.priority, selectProp);
             setOptionalProperty(properties, WISHLIST_PROPERTIES.CATEGORY, wishlistData.category, selectProp);
 
-            console.log('Creating Wishlist item with properties:', properties);
-
-            await this.notion.pages.create({
-                parent: { database_id: this.wishlistDatabaseId },
-                properties
-            });
+            await this.createPage('wishlist item', { database_id: this.wishlistDatabaseId }, properties);
 
             return MESSAGES.WISHLIST_ADDED
                 .replace('{name}', wishlistData.name)
                 .replace('{price}', wishlistData.price);
         } catch (error) {
-            console.error(MESSAGES.ERROR_HANDLER, error);
+            logger.error(MESSAGES.ERROR_HANDLER, error);
             throw new Error(MESSAGES.FAILED_ADD_WISHLIST);
         }
     }
@@ -445,7 +456,7 @@ class NotionService {
                 return JSON.parse(data);
             }
         } catch (error) {
-            console.error('Error loading budget:', error);
+            logger.error('Error loading budget:', error);
         }
         return {};
     }
@@ -454,7 +465,7 @@ class NotionService {
         try {
             fs.writeFileSync(BUDGET_FILE, JSON.stringify(budgetData, null, 2));
         } catch (error) {
-            console.error('Error saving budget:', error);
+            logger.error('Error saving budget:', error);
             throw new Error('Failed to save budget');
         }
     }

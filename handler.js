@@ -1,5 +1,6 @@
 const notionService = require('./NotionService');
 const { COMMANDS, MESSAGES, TIMEZONE } = require('./constants');
+const logger = require('./logger');
 const { parsePriceWithK, addThousandSeparator } = require('./helper');
 const { getHelpMessage } = require('./config/featureConfig');
 
@@ -40,7 +41,7 @@ async function handleFlowInput(message, userId, text, flow) {
     const data = flow.pending.get(userId);
 
     if (text === COMMANDS.CANCEL) {
-        console.log(`${flow.name} addition cancelled by user`);
+        logger.info(`${flow.name} addition cancelled by user`);
         await message.reply(flow.cancelMessage);
         flow.pending.delete(userId);
         return;
@@ -49,12 +50,14 @@ async function handleFlowInput(message, userId, text, flow) {
     const stepIndex = Object.keys(data).length;
     const step = flow.steps[stepIndex];
     const isLastStep = stepIndex === flow.steps.length - 1;
+    logger.debug(`${flow.name} flow: step ${stepIndex + 1}/${flow.steps.length} (field "${step.field}"), answered so far:`, Object.keys(data));
 
     try {
         let value = text;
         if (step.parse) {
             const result = await step.parse(text);
             if (result.error) {
+                logger.debug(`${flow.name} flow: answer for "${step.field}" rejected by validation; asking again`);
                 await message.reply(result.error);
                 return;
             }
@@ -62,6 +65,7 @@ async function handleFlowInput(message, userId, text, flow) {
         }
 
         if (isLastStep) {
+            logger.debug(`${flow.name} flow: last step answered, saving`);
             // Only record the answer once saving succeeded, so a failure can be retried on the same step.
             await flow.complete(message, { ...data, [step.field]: value });
             flow.pending.delete(userId);
@@ -72,7 +76,7 @@ async function handleFlowInput(message, userId, text, flow) {
         flow.pending.set(userId, data);
         await message.reply(step.prompt);
     } catch (error) {
-        console.error(`Error in ${flow.name} input handling:`, error);
+        logger.error(`Error in ${flow.name} input handling:`, error);
         await message.reply(MESSAGES.ERROR_MESSAGE.replace('{error}', error.message));
     }
 }
@@ -80,12 +84,12 @@ async function handleFlowInput(message, userId, text, flow) {
 // ---------- Expense commands ----------
 
 async function handleListCommand(message) {
-    console.log(MESSAGES.HANDLING_LIST);
+    logger.debug(MESSAGES.HANDLING_LIST);
     await replyWith(message, () => notionService.getMonthlyExpenses());
 }
 
 async function handleTodayCommand(message) {
-    console.log('Handling today command');
+    logger.debug('Handling today command');
     const response = await notionService.getTodayExpenses();
 
     // If NotionService returns a pre-formatted string, send it directly
@@ -112,7 +116,7 @@ async function handleTodayCommand(message) {
 }
 
 async function handleNotionLinkCommand(message) {
-    console.log('Handling notion link command');
+    logger.debug('Handling notion link command');
     await message.reply(MESSAGES.NOTION_LINK_RESPONSE);
 }
 
@@ -121,19 +125,20 @@ async function handleCategoryInput(message, userId, text) {
     const category = `${text.substring(0, 1).toUpperCase()}${text.substring(1, text.length).trim()}`;
 
     if (text === COMMANDS.CANCEL) {
-        console.log('Expense addition cancelled by user');
+        logger.info('Expense addition cancelled by user');
         await message.reply(MESSAGES.EXPENSE_CANCELLED);
         pendingExpenses.delete(userId);
         return;
     }
 
+    logger.debug(`Category input ${JSON.stringify(text)} normalized to ${JSON.stringify(category)}; known categories:`, expenseData.categories);
     if (!expenseData.categories.includes(category)) {
-        console.log(MESSAGES.INVALID_CATEGORY + category);
+        logger.info(MESSAGES.INVALID_CATEGORY + category);
         await message.reply(MESSAGES.INVALID_CATEGORY_RESPONSE.replace('{categories}', expenseData.categories.join('\n')));
         return;
     }
 
-    console.log(MESSAGES.ADDING_EXPENSE + category);
+    logger.info(MESSAGES.ADDING_EXPENSE + category);
 
     // Receipts keep their extracted amount/date; manual expenses are dated "now" (Jakarta)
     const { isReceipt } = expenseData;
@@ -144,7 +149,7 @@ async function handleCategoryInput(message, userId, text) {
         date: isReceipt ? expenseData.date : moment().tz(TIMEZONE).toISOString()
     });
     if (isReceipt) {
-        console.log('Receipt stored successfully in Notion');
+        logger.info('Receipt stored successfully in Notion');
     }
 
     const confirmMessage = isReceipt
@@ -157,14 +162,15 @@ async function handleCategoryInput(message, userId, text) {
 
 async function handleExpenseInput(message, userId, text) {
     const expense = parseExpense(text);
+    logger.debug(`parseExpense(${JSON.stringify(text)}) ->`, expense);
     if (expense) {
-        console.log(MESSAGES.EXPENSE_DETECTED, expense);
+        logger.info(MESSAGES.EXPENSE_DETECTED, expense);
         const categories = await notionService.getCategories();
-        console.log(MESSAGES.CATEGORIES_FETCHED, categories);
+        logger.debug(MESSAGES.CATEGORIES_FETCHED, categories);
         pendingExpenses.set(userId, { ...expense, categories });
         await message.reply(MESSAGES.EXPENSE_DETECTED_PROMPT.replace('{description}', expense.description).replace('{amount}', expense.amount).replace('{categories}', categories.join('\n')));
     } else {
-        console.log(MESSAGES.NO_EXPENSE_DETECTED);
+        logger.info(MESSAGES.NO_EXPENSE_DETECTED);
         await message.reply(getHelpMessage());
     }
 }
@@ -193,7 +199,7 @@ async function handleReceiptConfirmation(message, userId, text) {
     const receiptData = pendingExpenses.get(userId);
 
     if (text === COMMANDS.CANCEL) {
-        console.log('Receipt storage cancelled by user');
+        logger.info('Receipt storage cancelled by user');
         await message.reply(MESSAGES.EXPENSE_CANCELLED);
         pendingExpenses.delete(userId);
         return;
@@ -201,7 +207,7 @@ async function handleReceiptConfirmation(message, userId, text) {
 
     // Text is the confirmation for description
     const confirmedDescription = text.trim();
-    console.log('Receipt description confirmed:', confirmedDescription);
+    logger.debug('Receipt description confirmed:', confirmedDescription);
 
     // Update description if user provided a different one
     receiptData.description = confirmedDescription;
@@ -229,7 +235,7 @@ function parseExpense(text) {
 }
 
 async function handleSummarizeCommand(message) {
-    console.log('Handling summarize command');
+    logger.debug('Handling summarize command');
     const response = await notionService.getMonthlySummary();
 
     if (typeof response === 'string') {
@@ -249,22 +255,22 @@ async function handleSummarizeCommand(message) {
 }
 
 async function handleSearchCommand(message, searchTerm) {
-    console.log('Handling search command for:', searchTerm);
+    logger.debug('Handling search command for:', searchTerm);
     await replyWith(message, () => notionService.searchExpenses(searchTerm));
 }
 
 async function handleRecentCommand(message) {
-    console.log('Handling recent command');
+    logger.debug('Handling recent command');
     await replyWith(message, () => notionService.getRecentExpenses(10));
 }
 
 async function handleTopCommand(message) {
-    console.log('Handling top categories command');
+    logger.debug('Handling top categories command');
     await replyWith(message, () => notionService.getTopCategories());
 }
 
 async function handleBudgetCommand(message, text) {
-    console.log('Handling budget command:', text);
+    logger.debug('Handling budget command:', text);
 
     if (text && text.trim()) {
         const amount = parsePriceWithK(text.trim());
@@ -293,7 +299,7 @@ const PO_FLOW = {
         { field: 'dp', parse: priceParser(MESSAGES.PO_INVALID_DP) }
     ],
     async complete(message, poData) {
-        console.log('Adding PO:', poData);
+        logger.info('Adding PO:', poData);
         await notionService.addPO(poData);
         await message.reply(MESSAGES.PO_ADDED
             .replace('{name}', poData.name)
@@ -303,7 +309,7 @@ const PO_FLOW = {
 };
 
 async function handlePOCommand(message, userId) {
-    console.log('Handling PO command');
+    logger.debug('Handling PO command');
     pendingPOs.set(userId, {});
     await message.reply(MESSAGES.PO_WELCOME);
 }
@@ -313,7 +319,7 @@ async function handlePOInput(message, userId, text) {
 }
 
 async function handleListPOCommand(message) {
-    console.log('Handling list POs command');
+    logger.debug('Handling list POs command');
     await replyWith(message, () => notionService.getPOs());
 }
 
@@ -342,7 +348,7 @@ const WISHLIST_FLOW = {
         { field: 'category' }
     ],
     async complete(message, wishlistData) {
-        console.log('Adding wishlist item:', wishlistData);
+        logger.info('Adding wishlist item:', wishlistData);
         await notionService.addWishlistItem(wishlistData);
         await message.reply(MESSAGES.WISHLIST_ADDED
             .replace('{name}', wishlistData.name)
@@ -351,7 +357,7 @@ const WISHLIST_FLOW = {
 };
 
 async function handleWishlistCommand(message, userId) {
-    console.log('Handling wishlist command');
+    logger.debug('Handling wishlist command');
     pendingWishlistItems.set(userId, {});
     await message.reply(MESSAGES.WISHLIST_WELCOME);
 }
@@ -361,7 +367,7 @@ async function handleWishlistInput(message, userId, text) {
 }
 
 async function handleListWishlistCommand(message) {
-    console.log('Handling wishlist list command');
+    logger.debug('Handling wishlist list command');
     await replyWith(message, () => notionService.getWishlistItems());
 }
 

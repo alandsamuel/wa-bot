@@ -96,6 +96,47 @@ describe('ignored messages are explained in the log', () => {
     });
 });
 
+describe('debug mode', () => {
+    const logger = require('../../logger');
+    let log;
+
+    beforeEach(() => {
+        log = jest.spyOn(console, 'log').mockImplementation(() => {});
+    });
+    afterEach(() => {
+        logger.setLevel(null);
+        log.mockRestore();
+    });
+
+    const lines = () => log.mock.calls.map(([line]) => String(line)).join('\n');
+
+    test('explains the routing of a message: incoming summary, route, timing', async () => {
+        logger.setLevel('debug');
+
+        await dispatch(stubMessage('!help'));
+
+        expect(lines()).toContain('Incoming message:');
+        expect(lines()).toContain('Routing "!help"');
+        expect(lines()).toMatch(/Finished in \d+ms/);
+    });
+
+    test('says when a feature toggle swallowed the message', async () => {
+        logger.setLevel('debug');
+        isEnabled.mockImplementation((key) => key !== 'list');
+
+        const message = stubMessage('!list');
+        await dispatch(message);
+
+        expect(message.reply).not.toHaveBeenCalled();
+        expect(lines()).toContain('Feature "list" is disabled');
+    });
+
+    test('the same message produces no DEBUG lines at the default level', async () => {
+        await dispatch(stubMessage('!help'));
+        expect(lines()).not.toContain(' DEBUG ');
+    });
+});
+
 describe('receipt routing', () => {
     test('a disabled receipt feature never calls the OCR service', async () => {
         isImageMessage.mockReturnValue(true);

@@ -1,5 +1,6 @@
 const axios = require('axios');
 const { MESSAGES, TIMEZONE } = require('./constants');
+const logger = require('./logger');
 const moment = require('moment-timezone');
 require('dotenv').config();
 
@@ -77,7 +78,7 @@ async function downloadMediaFromMessage(message) {
         }
         return Buffer.from(media.data, 'base64');
     } catch (error) {
-        console.error('Error downloading media from message:', error);
+        logger.error('Error downloading media from message:', error);
         throw new ReceiptError(MESSAGES.RECEIPT_DOWNLOAD_FAILED, error);
     }
 }
@@ -131,7 +132,7 @@ async function processReceiptWithVeryfi(imageBuffer, fileName, options = {}) {
 
     try {
         if (!VERYFI_CLIENT_ID || !VERYFI_AUTHORIZATION) {
-            console.error('Missing Veryfi credentials in environment variables');
+            logger.error('Missing Veryfi credentials in environment variables');
             throw new ReceiptError(MESSAGES.RECEIPT_NOT_CONFIGURED);
         }
 
@@ -165,7 +166,18 @@ async function processReceiptWithVeryfi(imageBuffer, fileName, options = {}) {
             headers['Idempotency-Key'] = idempotencyKey;
         }
 
-        const request = () => axios.post(VERYFI_API_URL, payload, { headers, timeout: VERYFI_TIMEOUT_MS });
+        let attempt = 0;
+        const request = () => {
+            attempt += 1;
+            logger.debug(`Veryfi request attempt ${attempt}: POST ${VERYFI_API_URL}`, {
+                fileName,
+                imageBytes: imageBuffer.length,
+                idempotencyKey: idempotencyKey || null,
+                timeoutMs: VERYFI_TIMEOUT_MS
+            });
+            return axios.post(VERYFI_API_URL, payload, { headers, timeout: VERYFI_TIMEOUT_MS });
+        };
+        const startedAt = Date.now();
 
         let response;
         try {
@@ -175,22 +187,37 @@ async function processReceiptWithVeryfi(imageBuffer, fileName, options = {}) {
                 throw error;
             }
             const delay = retryDelayFor(error, retryDelayMs);
-            console.warn(`Veryfi request failed (${error.response?.status || error.code || error.message}); retrying once in ${delay}ms`);
+            logger.warn(`Veryfi request failed (${error.response?.status || error.code || error.message}); retrying once in ${delay}ms`);
             await sleep(delay);
             response = await request();
         }
 
+        logger.debug(`Veryfi responded ${response.status ?? '(no status)'} in ${Date.now() - startedAt}ms`, summarizeVeryfiDocument(response.data));
         return response.data;
     } catch (error) {
         if (error instanceof ReceiptError) {
             throw error;
         }
-        console.error('Error processing receipt with Veryfi:', error.message);
+        logger.error('Error processing receipt with Veryfi:', error.message);
         if (error.response) {
-            console.error('Veryfi API error:', error.response.status, error.response.data);
+            logger.error('Veryfi API error:', error.response.status, error.response.data);
         }
         throw toReceiptError(error);
     }
+}
+
+/** Non-sensitive digest of a Veryfi document for debug output (no OCR text, image URLs or card digits). */
+function summarizeVeryfiDocument(data) {
+    if (!data || typeof data !== 'object') return { data: data ?? null };
+    return {
+        id: data.id,
+        vendor: fieldValue(data.vendor?.name),
+        total: fieldValue(data.total),
+        totalScore: data.total?.score,
+        currency: fieldValue(data.currency_code),
+        date: fieldValue(data.date),
+        lineItems: Array.isArray(data.line_items) ? data.line_items.length : 0
+    };
 }
 
 /**
@@ -287,14 +314,15 @@ async function handleReceiptMessage(message) {
         await message.react('⏳');
 
         // Download media from message
-        console.log('Downloading media from WhatsApp message...');
+        logger.debug('Downloading media from WhatsApp message...');
         const imageBuffer = await downloadMediaFromMessage(message);
+        logger.debug(`Downloaded ${imageBuffer.length} bytes (message id ${message.id?._serialized || 'n/a'})`);
 
         // Get filename from message
         const fileName = message.filename || `receipt_${Date.now()}.jpg`;
 
         // Process receipt with Veryfi
-        console.log('Processing receipt with Veryfi API...');
+        logger.info('Processing receipt with Veryfi API...');
         // The WhatsApp message id is stable, so it keys Veryfi's idempotency for this one upload
         const receiptData = await processReceiptWithVeryfi(imageBuffer, fileName, {
             idempotencyKey: message.id?._serialized
@@ -302,13 +330,14 @@ async function handleReceiptMessage(message) {
 
         // Extract data for Notion
         const receiptForNotion = extractReceiptForNotion(receiptData);
+        logger.debug('Extracted for Notion:', receiptForNotion);
         if (!(receiptForNotion.amount > 0)) {
             // Saving a 0 expense silently would corrupt the monthly totals and budget alerts
             throw new ReceiptError(MESSAGES.RECEIPT_NO_TOTAL);
         }
 
         await message.react('✅');
-        console.log('Receipt extracted successfully from Veryfi');
+        logger.info('Receipt extracted successfully from Veryfi');
 
         // Return extracted data for further processing
         return {
@@ -317,7 +346,7 @@ async function handleReceiptMessage(message) {
             formattedMessage: formatReceiptMessage(receiptData)
         };
     } catch (error) {
-        console.error('Error in handleReceiptMessage:', error);
+        logger.error('Error in handleReceiptMessage:', error);
         await message.react('❌');
         throw error instanceof ReceiptError ? error : new ReceiptError(MESSAGES.RECEIPT_FAILED, error);
     }
