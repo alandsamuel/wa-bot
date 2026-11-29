@@ -146,6 +146,7 @@ Never commit `.env`, `.wwebjs_auth/`, or real IDs/tokens.
 - `jest.config.js` has `testMatch: ['**/test/**/*.js']`, so **every** `.js` in `test/` runs, including `test-*.js` files.
 - `test/e2e/e2e-commands.test.js` and `test/test-wishlist.js` mock `NotionService` with `jest.mock` — no network. They call exported handlers directly with a stub message `{ body, from, reply: jest.fn(), react: jest.fn() }`.
 - `test/test-notion-service.js` is the opposite: it mocks `@notionhq/client` and exercises the **real** `NotionService`, `notionHelpers` and `cron.getYesterdayExpenses` (filters, property payloads, formatting, skip handling, budget alerts). Use it when changing service code.
+- `test/test-notion-queries.js` asserts the exact Notion requests behind `!recent`/`!top`/`!budget` (time pinned to Feb 2026 with fake timers) and the `budget.json` round trip with `fs` mocked — never write the real `budget.json` from a test.
 - `test/test-flows.js` covers the shared PO/wishlist step runner (ordering, validation, cancel, retry after a failed save).
 - `test/test-routing.js` drives the real `message` listener from `index.js` with `NotionService`, `receipt` and `featureConfig` mocked (toggle guard before OCR, `ReceiptError` replies).
 - Receipt tests: `test-receipt-errors.js` (error mapping, `handleReceiptMessage` contract), `test-receipt-parsing.js` (dates, totals, currency), `test-receipt-request.js` (idempotency headers, retry). They mock `axios` and set the Veryfi env vars before `require`, because `receipt.js` reads them at load.
@@ -176,7 +177,7 @@ Never commit `.env`, `.wwebjs_auth/`, or real IDs/tokens.
 
 ## Known issues / traps (verify before "fixing" — some may be intentional)
 
-- `getRecentExpenses`, `getTopCategories`, `getBudgetStatus` were switched to `notion.dataSources.query({ data_source_id })` to match the rest of the service. This has not been verified against a live Notion workspace (tests mock `NotionService`), so confirm `!recent`, `!top`, `!budget` manually.
+- `getRecentExpenses`, `getTopCategories`, `getBudgetStatus` were switched to `notion.dataSources.query({ data_source_id })` to match the rest of the service. `test/test-notion-queries.js` pins the exact requests (data source id, current-month filter, sort, page size) against a mocked client, but this has not been verified against a live Notion workspace, so confirm `!recent`, `!top`, `!budget` manually.
 - `getRecentExpenses` filters to the current month before taking 10, so early in the month it returns fewer than 10.
 - `getMonthRange()` (used by `getMonthlyExpenses`/`getMonthlySummary`/`getRecentExpenses`/`getTopCategories`/`getBudgetStatus`) computes month bounds with the **host-local** `Date`, not `Asia/Jakarta`. `endDate` is the last day of the month at local 00:00 converted to UTC, so on a UTC+7 host it can fall on the previous UTC day — check month-boundary behavior before relying on it.
 - `getPOs` read property types for `Toko` and `Release Date` differ from `addPO` (see schema above).
