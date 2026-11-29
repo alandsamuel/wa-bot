@@ -27,7 +27,7 @@ const {
     handleBudgetCommand
 } = require('./handler');
 const { initializeCron, stopCron, sendDailySummary } = require('./cron');
-const { handleReceiptMessage } = require('./receipt');
+const { handleReceiptMessage, isImageMessage } = require('./receipt');
 
 const client = new Client(config.clientOptions);
 
@@ -103,10 +103,13 @@ async function handleNonCommandMessage(message, userId, text) {
         }
     }
 
+    // Images go to Veryfi, which is billed per document: check the toggle BEFORE processing,
+    // so a disabled receipt feature never spends OCR credits.
+    if (isImageMessage(message) && !isEnabled('receipt')) return false;
+
     // Try to process as receipt if image is sent
     const receiptResult = await handleReceiptMessage(message);
     if (receiptResult) {
-        if (!isEnabled('receipt')) return false;
         await startReceiptFlow(message, userId, receiptResult);
     } else {
         // Try to parse as expense if not an image
