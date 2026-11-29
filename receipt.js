@@ -1,9 +1,7 @@
 const axios = require('axios');
-const { MESSAGES } = require('./constants');
+const { TIMEZONE } = require('./constants');
 const moment = require('moment-timezone');
 require('dotenv').config();
-
-const TIMEZONE = 'Asia/Jakarta';
 
 // Veryfi API Configuration
 const VERYFI_API_URL = 'https://api.veryfi.com/api/v8/partner/documents';
