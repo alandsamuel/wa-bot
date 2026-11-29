@@ -206,7 +206,7 @@ client.on('message', async (message) => {
                 await handleTodayCommand(message);
                 break;
             case COMMANDS.NOTION_LINK:
-                if (!isEnabled('notionlink')) return;
+                if (!isEnabled('notionLink')) return;
                 await handleNotionLinkCommand(message);
                 break;
             case '!po list':

@@ -16,7 +16,7 @@ const commandKeyMap = {
     'poList': '!po list',
     'wishlist': '!wishlist',
     'wishlistList': '!wishlist list',
-    'notionlink': '!notionlink',
+    'notionLink': '!notionlink',
     'receipt': 'Send receipt image'
 };
 
