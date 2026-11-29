@@ -48,7 +48,7 @@ function createMessageStub(body, from = '12345@s.whatsapp.net') {
 
 // Import handlers directly
 const handler = require('../../handler');
-const index = require('../../index');
+require('../../index'); // routing module must load without starting the client
 
 describe('E2E command handlers', () => {
     beforeEach(() => {
@@ -89,37 +89,37 @@ describe('E2E command handlers', () => {
         const startMsg = createMessageStub('!po');
 
         // Start PO
-        await index.handlePOCommand(startMsg, userId);
+        await handler.handlePOCommand(startMsg, userId);
         expect(startMsg.reply).toHaveBeenCalled();
 
         // Provide name
         const nameMsg = createMessageStub('Awesome Widget', userId);
-        await index.handlePOInput(nameMsg, userId, 'Awesome Widget');
+        await handler.handlePOInput(nameMsg, userId, 'Awesome Widget');
         expect(nameMsg.reply).toHaveBeenCalled();
 
         // Toko
         const tokoMsg = createMessageStub('Toko X', userId);
-        await index.handlePOInput(tokoMsg, userId, 'Toko X');
+        await handler.handlePOInput(tokoMsg, userId, 'Toko X');
         expect(tokoMsg.reply).toHaveBeenCalled();
 
         // Links
         const linksMsg = createMessageStub('https://shop.example', userId);
-        await index.handlePOInput(linksMsg, userId, 'https://shop.example');
+        await handler.handlePOInput(linksMsg, userId, 'https://shop.example');
         expect(linksMsg.reply).toHaveBeenCalled();
 
         // Release date
         const rdMsg = createMessageStub('2026-05-01', userId);
-        await index.handlePOInput(rdMsg, userId, '2026-05-01');
+        await handler.handlePOInput(rdMsg, userId, '2026-05-01');
         expect(rdMsg.reply).toHaveBeenCalled();
 
         // Full price
         const fpMsg = createMessageStub('500k', userId);
-        await index.handlePOInput(fpMsg, userId, '500k');
+        await handler.handlePOInput(fpMsg, userId, '500k');
         expect(fpMsg.reply).toHaveBeenCalled();
 
         // DP - final
         const dpMsg = createMessageStub('100k', userId);
-        await index.handlePOInput(dpMsg, userId, '100k');
+        await handler.handlePOInput(dpMsg, userId, '100k');
         expect(NotionService.addPO).toHaveBeenCalled();
         expect(dpMsg.reply).toHaveBeenCalled();
     });
@@ -183,7 +183,7 @@ describe('E2E command handlers', () => {
 
     test('!po list command', async () => {
         const msg = createMessageStub('!po list');
-        await index.handleListPOCommand(msg);
+        await handler.handleListPOCommand(msg);
 
         expect(NotionService.getPOs).toHaveBeenCalledTimes(1);
         expect(msg.reply).toHaveBeenCalled();
@@ -218,12 +218,12 @@ describe('E2E command handlers', () => {
         const startMsg = createMessageStub('!po', userId);
 
         // Start PO
-        await index.handlePOCommand(startMsg, userId);
+        await handler.handlePOCommand(startMsg, userId);
         expect(startMsg.reply).toHaveBeenCalled();
 
         // Cancel it immediately
         const cancelMsg = createMessageStub('cancel', userId);
-        await index.handlePOInput(cancelMsg, userId, 'cancel');
+        await handler.handlePOInput(cancelMsg, userId, 'cancel');
 
         expect(cancelMsg.reply).toHaveBeenCalledWith(expect.stringContaining('cancelled'));
     });
