@@ -40,6 +40,9 @@ const VERYFI_API_URL = 'https://api.veryfi.com/api/v8/partner/documents';
 const VERYFI_CLIENT_ID = process.env.VERYFI_CLIENT_ID;
 const VERYFI_AUTHORIZATION = process.env.VERYFI_AUTHORIZATION;
 
+// The bot tracks IDR; Veryfi reports other currencies as-is, so they are flagged to the user
+const DEFAULT_CURRENCY = 'IDR';
+
 // Supported image formats
 const SUPPORTED_IMAGE_FORMATS = ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/bmp'];
 
@@ -134,15 +137,32 @@ async function processReceiptWithVeryfi(imageBuffer, fileName) {
 }
 
 /**
+ * Reads a Veryfi field, which is either `{ value, score, ... }` (confidence_details: true)
+ * or a bare value. Returns undefined when the field is absent.
+ */
+function fieldValue(field) {
+    return field !== null && typeof field === 'object' ? field.value : field;
+}
+
+/**
+ * Normalizes a Veryfi date (e.g. "2026-01-30" or "2026-01-30 00:00:00") to YYYY-MM-DD,
+ * which is what Notion's date property expects. Falls back to today in Jakarta.
+ */
+function normalizeReceiptDate(value) {
+    const match = typeof value === 'string' && value.match(/^(\d{4}-\d{2}-\d{2})/);
+    return match ? match[1] : moment().tz(TIMEZONE).format('YYYY-MM-DD');
+}
+
+/**
  * Formats receipt data into a readable message
  * @param {Object} receiptData - Extracted receipt data from Veryfi
  * @returns {string} Formatted receipt message
  */
 function formatReceiptMessage(receiptData) {
-    const vendor = receiptData.vendor?.name?.value || 'Unknown';
-    const total = receiptData?.total?.value || 0;
-    const currency = receiptData?.currency_code?.value || 'IDR';
-    const receiptDate = receiptData?.date?.value || moment().tz(TIMEZONE).format('YYYY-MM-DD');
+    const vendor = fieldValue(receiptData.vendor?.name) || 'Unknown';
+    const total = fieldValue(receiptData.total) || 0;
+    const currency = fieldValue(receiptData.currency_code) || DEFAULT_CURRENCY;
+    const receiptDate = normalizeReceiptDate(fieldValue(receiptData.date));
     const lineItems = receiptData.line_items || [];
 
     let message = '📄 Receipt Details\n';
@@ -164,6 +184,10 @@ function formatReceiptMessage(receiptData) {
         }
     }
 
+    if (currency !== DEFAULT_CURRENCY) {
+        message += `\n${MESSAGES.RECEIPT_CURRENCY_WARNING.replace('{currency}', () => currency)}\n`;
+    }
+
     message += `\n${'='.repeat(50)}\n`;
     message += `✅ Receipt processed successfully!\n`;
     message += `Receipt ID: ${receiptData.id || 'N/A'}`;
@@ -178,14 +202,13 @@ function formatReceiptMessage(receiptData) {
  */
 function extractReceiptForNotion(receiptData) {
     // Handle both nested value structure and direct values
-    const vendor = receiptData.vendor?.name?.value || receiptData.vendor?.name || 'Receipt';
-    const total = receiptData?.total?.value || 0;
-    const receiptDate = receiptData?.date?.value || moment().tz(TIMEZONE).format('YYYY-MM-DD');
+    const vendor = fieldValue(receiptData.vendor?.name) || 'Receipt';
+    const total = Number(fieldValue(receiptData.total)) || 0;
 
     return {
         description: vendor,
         amount: Math.round(total),
-        date: receiptDate
+        date: normalizeReceiptDate(fieldValue(receiptData.date))
     };
 }
 
@@ -219,6 +242,10 @@ async function handleReceiptMessage(message) {
 
         // Extract data for Notion
         const receiptForNotion = extractReceiptForNotion(receiptData);
+        if (!(receiptForNotion.amount > 0)) {
+            // Saving a 0 expense silently would corrupt the monthly totals and budget alerts
+            throw new ReceiptError(MESSAGES.RECEIPT_NO_TOTAL);
+        }
 
         await message.react('✅');
         console.log('Receipt extracted successfully from Veryfi');
@@ -245,5 +272,6 @@ module.exports = {
     processReceiptWithVeryfi,
     formatReceiptMessage,
     extractReceiptForNotion,
+    normalizeReceiptDate,
     bufferToBase64
 };

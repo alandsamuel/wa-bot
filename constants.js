@@ -135,7 +135,9 @@ const MESSAGES = {
     RECEIPT_IMAGE_TOO_LARGE: '❌ That image is too large to scan. Please send a smaller or compressed photo.',
     RECEIPT_UNREADABLE: '❌ The scanner could not read that image. Please send a clearer photo of the receipt.',
     RECEIPT_UNAVAILABLE: '❌ The receipt scanner timed out or is unavailable. Please try again in a moment.',
-    RECEIPT_FAILED: '❌ Something went wrong while scanning the receipt. Please try again, or enter the expense manually.',
+    RECEIPT_NO_TOTAL: '❌ I could not read a total amount from that receipt. Please send a clearer photo, or enter the expense manually (e.g. "makan 20k").',
+    RECEIPT_CURRENCY_WARNING: '⚠️ This receipt is in {currency}, not IDR. The amount will be saved as-is, so please check it.',
+    RECEIPT_FAILED:'❌ Something went wrong while scanning the receipt. Please try again, or enter the expense manually.',
     RECEIPT_STORED: '✅ Receipt stored: {vendor} - Rp. {amount}\n📁 Category: {category}',
 
     // Errors
