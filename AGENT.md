@@ -1,339 +1,200 @@
-# WhatsApp Expense Bot - Agent Context Guide
+# wa-bot — Agent Context Guide
 
-## Project Overview
+Single source of truth for AI coding agents working in this repo. `CLAUDE.md` and `AGENTS.md` just point here. Keep this file in sync when you change behavior (see "Keeping docs in sync").
 
-**wa-bot** is a WhatsApp-based expense tracking bot that integrates with Notion to help users manage and track their expenses directly through WhatsApp messages. The bot also supports receipt image processing and PO (Purchase Order) tracking functionality.
+## What this is
 
-## Core Purpose
+A personal WhatsApp expense-tracking bot. The owner texts the bot from a whitelisted number; the bot stores data in **Notion** and replies in the same chat. It is a single-user bot (Indonesian context: IDR amounts, `Asia/Jakarta` timezone, Indonesian expense phrasing like `makan nasi padang 20000`, `k` suffix = thousands).
 
-- Enable users to log expenses via WhatsApp in natural language format
-- Automatically categorize expenses
-- Store and retrieve expense data from Notion database
-- Process receipt images for data extraction
-- Track purchase orders (POs)
-- Search expenses by description
-- Provide daily and monthly expense summaries
+Capabilities: expense logging (free text + receipt image OCR), monthly/today/recent/top/summary/search views, monthly budget with alerts, pre-order (PO) tracker, wishlist, daily summary + reminder cron jobs, per-command feature toggles.
 
-## Technology Stack
+## Stack
 
-**Runtime & Package Manager:**
+- Node.js 20+, **CommonJS** (`require`/`module.exports`), no build step, no TypeScript, no linter/formatter config.
+- pnpm 10.26.2 (`packageManager` in package.json). `pnpm-lock.yaml` is gitignored.
+- `whatsapp-web.js` — installed from the GitHub fork `github:lindionez/whatsapp-web.js` (drives headless Chromium via puppeteer, `LocalAuth` session in `./.wwebjs_auth`).
+- `@notionhq/client` ^5 — Notion API.
+- `axios` — Veryfi receipt OCR API. `node-cron` — schedules. `moment-timezone` — dates. `dotenv`, `qrcode-terminal`.
+- Jest 30 for tests.
 
-- Node.js 20+
-- pnpm 10.26.2+
+## Commands
 
-**Key Dependencies:**
+```bash
+pnpm install        # install deps
+pnpm start          # node . — starts the bot; scan QR in terminal on first run
+pnpm test           # jest (everything under test/)
+pnpm test:e2e       # jest test/e2e --runInBand
+docker build -t wa-bot . && docker run --env-file .env -v wa-auth:/app/.wwebjs_auth wa-bot
+```
 
-- `whatsapp-web.js` (GitHub fork) - WhatsApp client integration
-- `@notionhq/client` - Notion API integration
-- `node-cron` - Scheduling daily summaries
-- `axios` - HTTP requests
-- `dotenv` - Environment variable management
-- `moment-timezone` - Timezone handling (Asia/Jakarta)
-- `qrcode-terminal` - QR code generation for WhatsApp authentication
+There is no lint or typecheck script. Do not run `pnpm start` to "verify" a change unless asked — it launches a real WhatsApp session and needs real credentials. Verify with Jest and by reading the code.
 
-**Testing:**
+## File map
 
-- Jest for unit testing
+| File | Role |
+| --- | --- |
+| `index.js` | Entry point. Creates the WhatsApp `Client`, registers events, and **routes every incoming message** via three small functions: `handlePendingFlows` → `routeMessage` (command `switch`) → `handleNonCommandMessage` (`!search`, receipt, expense parse). Contains no business logic. Only calls `client.initialize()` when run directly (`require.main === module`) so tests can `require` it. |
+| `handler.js` | All command handlers: expense parsing (`parseExpense`), category/receipt flow (`startReceiptFlow`, `handleReceiptConfirmation`, `handleCategoryInput`), the PO and wishlist flows, and budget/recent/top/search/list handlers. Owns the `pendingExpenses`, `pendingPOs` and `pendingWishlistItems` Maps. PO and wishlist share one step runner, `handleFlowInput`, configured by `PO_FLOW` / `WISHLIST_FLOW` (ordered `steps`). `replyWith(message, fetch)` is the shared "fetch string, reply" helper. |
+| `NotionService.js` | Singleton (`module.exports = new NotionService()`). All Notion reads/writes and message formatting for list/search/PO/wishlist/recent/top/budget. Also persists the budget to `budget.json`. Built on `queryDataSource`, `getExpensesBetween` and `getMonthExpenses`. |
+| `notionHelpers.js` | Pure helpers for `NotionService` (and `cron.js`): date ranges (`getMonthRange`, `getDayRange`), `dateRangeFilter`/`sortBy`, property **writers** (`titleProp`, `selectProp`, `richTextProp`, `numberProp`, `urlProp`, `dateProp`, `setOptionalProperty`, `isSkipped`) and **readers** (`readTitle`, `readSelect`, …, `parseExpensePage`, `groupByCategory`). |
+| `receipt.js` | Image detection, media download, Veryfi OCR call (idempotent, one retry), formatting, and `extractReceiptForNotion`. `handleReceiptMessage` returns `null` **only** for non-image messages; every failure after an image is detected throws a `ReceiptError` whose `message` is user-facing (see "Receipts"). |
+| `cron.js` | Two `node-cron` jobs + `getYesterdayExpenses` (uses `NotionService.getExpensesBetween`) + `sendToWhitelistedNumbers`. See `CRON.md`. |
+| `constants.js` | `TIMEZONE` (`Asia/Jakarta`, the single definition), `SKIP_KEYWORD`, `COMMANDS`, `REACTIONS`, Notion property-name maps (`NOTION_PROPERTIES`, `PO_PROPERTIES`, `WISHLIST_PROPERTIES`), and **all** user-facing strings in `MESSAGES` (with `{placeholder}` tokens filled via `.replace()`). |
+| `helper.js` | `parsePriceWithK`, `addThousandSeparator` (the only thousands-separator implementation). |
+| `config/index.js` | whatsapp-web.js client options (LocalAuth `clientId: 'wa-bot'`, headless, `--no-sandbox`). Loads dotenv. |
+| `config/feature.json` | Feature toggles **and** help-message content (categorized). |
+| `config/featureConfig.js` | `isEnabled(key)`, `getHelpMessage()`, `getCommandMap()`. |
+| `test/` | Jest tests (see Testing). |
+| `CRON.md`, `README.md` | Human docs. |
 
-## Project Architecture
+## Message routing (index.js `client.on('message')`)
 
-### Core Files
+Order matters:
 
-#### 1. **index.js** - Main Entry Point
+1. Drop anything whose `message.from` doesn't `includes(process.env.WHITELISTED_NUMBERS)` (substring match, not exact). Ignore `fromMe`.
+2. **Pending flows win over commands** (`handlePendingFlows`, returns `true` when it consumed the message). If the user has an entry in `pendingExpenses` → receipt-description step (`isReceipt && phase === 'confirmDescription'` → `handleReceiptConfirmation`) or `handleCategoryInput`; else `pendingPOs` → `handlePOInput`; else `pendingWishlistItems` → `handleWishlistInput`. Every flow accepts `cancel`.
+3. `routeMessage`: `switch (lowerText)` over exact `COMMANDS.*` values, each guarded by `isEnabled('<key>')`. A disabled command is silently ignored: the guard returns `false`, and the message handler then skips the reply **and** the ✅ reaction. `!budget <amount>` is a `startsWith` check inside the `COMMANDS.BUDGET` case.
+4. `default` → `handleNonCommandMessage`: `!search <term>` (prefix match) → else `handleReceiptMessage` (image) → `startReceiptFlow`; otherwise `handleExpenseInput` (regex parse; if no match, replies with the help message).
+5. Reactions: 👀 on receipt, ⏳ while processing, ✅ when done.
 
-- Initializes WhatsApp client with QR code authentication
-- Routes incoming messages to appropriate handlers
-- Manages pending PO commands with `pendingPOs` Map
-- Handles command dispatch with feature toggle checks
-- Integrates cron jobs for daily summaries
+Multi-step flows (PO, wishlist) are declared as ordered `steps` (`{ field, prompt, parse? }`) in `handler.js` and run by `handleFlowInput`. The runner infers the current step from `Object.keys(data).length`, so **each step assigns exactly one field, in order, and none may be skipped or pre-populated**. To reorder/add a question, edit the `steps` array (the `prompt` of a step is the question asked *after* it is answered). `parse(text)` returns `{ value }` or `{ error }` and may be async. The last step has no `prompt`; the answer is only stored after `complete()` succeeds, so a failed save can be retried by re-sending the last answer.
 
-#### 2. **handler.js** - Message Processing Logic
+## Commands
 
-- `handleListCommand()` - Fetches and displays monthly expenses
-- `handleTodayCommand()` - Shows today's expenses
-- `handleNotionLinkCommand()` - Provides Notion database link
-- `handleCategoryInput()` - Processes category selection for expenses
-- `handleExpenseInput()` - Parses and validates expense amounts
-- `handleReceiptConfirmation()` - Handles receipt confirmation flow
-- `handleListPOsCommand()` - Lists all POs
-- `handleSearchCommand()` - Searches expenses by description
-- `handleSummarizeCommand()` - Shows monthly summary by category
-- `handleWishlistCommand()` - Add wishlist item
-- `handleWishlistInput()` - Process wishlist item input
-- `handleListWishlistCommand()` - List all wishlist items
-- `pendingExpenses` Map - Tracks ongoing expense entry workflows
+| Input | Handler | Toggle key |
+| --- | --- | --- |
+| `<description> <amount>` (e.g. `makan 20k`) | `handleExpenseInput` → `handleCategoryInput` | — |
+| receipt image | `receipt.handleReceiptMessage` → `handleReceiptConfirmation` → `handleCategoryInput` | `receipt` |
+| `!list` | `handleListCommand` | `list` |
+| `!today` | `handleTodayCommand` | `today` |
+| `!recent` | `handleRecentCommand` (last 10 this month) | `recent` |
+| `!top` | `handleTopCommand` | `top` |
+| `!summarize` | `handleSummarizeCommand` | `summarize` |
+| `!search <term>` | `handleSearchCommand` | `search` |
+| `!budget` / `!budget <amount>` | `handleBudgetCommand` | `budget` |
+| `!po` / `!po list` | `handlePOCommand` + `handlePOInput` / `handleListPOCommand` | `po` / `poList` |
+| `!wishlist` / `!wishlist list` | `handleWishlistCommand` + `handleWishlistInput` / `handleListWishlistCommand` | `wishlist` / `wishlistList` |
+| `!notionlink` | `handleNotionLinkCommand` | `notionLink` |
+| `!help` | replies `getHelpMessage()` (not toggleable) | — |
+| `!testcron` | triggers `sendDailySummary` (dev helper, not in help, not toggleable) | — |
+| `cancel` | aborts any pending flow | — |
 
-#### 3. **NotionService.js** - Notion Database Integration
+Matching is on `lowerText` for commands, but `cancel` is compared against the **raw** `text` (case-sensitive `'cancel'`). Category input is case-normalized to Capitalized first letter and must match an existing category exactly.
 
-- **Constructor**: Initializes Notion client with API token
-- `listExpenses()` - Queries expenses for current month
-- `todayExpenses()` - Retrieves today's expenses
-- `addExpense()` - Adds expense record to Notion database
-- `summarizeExpenses()` - Returns monthly summary by category
-- `searchExpenses()` - Searches expenses by description
-- `listPOs()` - Fetches PO records
-- `addPO()` - Creates new PO entry
-- `listWishlistItems()` - Lists all wishlist items
-- `addWishlistItem()` - Adds new wishlist item
-- Database structure validation and formatting
+## Feature toggles
 
-#### 4. **receipt.js** - Receipt Image Processing
-
-- `handleReceiptMessage()` - Processes uploaded receipt images
-- Integrates with Veryfi API for OCR/data extraction
-- Extracts expense details from receipts automatically
-- Formats extracted data for Notion storage
-
-#### 5. **cron.js** - Scheduled Tasks
-
-- `initializeCron()` - Sets up daily summary job
-- `stopCron()` - Gracefully stops scheduled tasks
-- Sends daily expense summary at midnight (Asia/Jakarta timezone)
-
-#### 6. **config/** - Configuration Directory
-
-- **index.js** - WhatsApp client options, authentication and session settings
-- **feature.json** - Feature toggle configuration for commands
-- **featureConfig.js** - Module to load and access feature toggles
-
-#### 7. **constants.js** - Constants & Messages
-
-- **COMMANDS**: !list, !today, !po, !notionlink, !search, !summarize, !wishlist, cancel
-- **REACTIONS**: Emoji reactions (👀)
-- **NOTION_PROPERTIES**: Database field mappings (Name, Amount, Category, Date)
-- **PO_PROPERTIES**: PO database fields (Name, Toko, Links, Release Date, Price, DP, Pelunas, Status Lunas, Arrived)
-- **WISHLIST_PROPERTIES**: Wishlist database fields
-- **MESSAGES**: All user-facing message templates
-
-#### 8. **helper.js** - Utility Functions
-
-- `parsePriceWithK()` - Parses prices with K suffix (e.g., "20k" → 20000)
-- Price validation and parsing utilities
-
-## Command Reference
-
-| Command | Purpose | Example |
-| ------- | ------- | ------- |
-| `!list` | View monthly expenses summary | `!list` |
-| `!today` | Check today's expenses | `!today` |
-| `!summarize` | Monthly summary by category | `!summarize` |
-| `!search <term>` | Search expenses by description | `!search makan` |
-| `!notionlink` | Get Notion database link | `!notionlink` |
-| `!po` | Start PO tracking entry | `!po` |
-| `!po list` | List all pre-orders | `!po list` |
-| `!wishlist` | Add wishlist item | `!wishlist` |
-| `!wishlist list` | List all wishlist items | `!wishlist list` |
-| Natural language | Log expense | `makan nasi padang 20000` |
-| Image | Process receipt | Send receipt image |
-| `cancel` | Cancel current operation | `cancel` |
-
-## Feature Toggles
-
-Commands can be enabled/disabled via `config/feature.json`:
+`config/feature.json` shape (categorized — not flat):
 
 ```json
 {
-  "commands": {
-    "list": { "enabled": true, "description": "List monthly expenses" },
-    "today": { "enabled": true, "description": "Today's expenses" },
-    "summarize": { "enabled": true, "description": "Monthly summary by category" },
-    "search": { "enabled": true, "description": "Search expenses by description" },
-    "po": { "enabled": true, "description": "Add pre-order (PO)" },
-    "poList": { "enabled": true, "description": "List all pre-orders" },
-    "wishlist": { "enabled": true, "description": "Add wishlist item" },
-    "wishlistList": { "enabled": true, "description": "List all wishlist items" },
-    "notionlink": { "enabled": true, "description": "Get Notion database link" },
-    "receipt": { "enabled": true, "description": "Process receipt with Veryfi" }
+  "help": { "header": "...", "footer": "...", "expenseExample": "..." },
+  "categories": {
+    "expenses": { "name": "📊 Expenses", "commands": {
+      "!list": { "description": "List monthly expenses", "enabled": true }
+    } }
   }
 }
 ```
 
-- Disabled commands won't execute and won't appear in help message
-- Use `isEnabled('featureName')` to check toggle status
-- Use `getHelpMessage()` to get dynamically generated help text
+- Keys under `commands` are the **display strings** (`"!search <term>"`, `"Send receipt image"`).
+- `isEnabled(featureKey)` maps short keys (`list`, `poList`, `receipt`, …) to those display strings via `commandKeyMap` in `featureConfig.js`, then searches all categories. **Unknown key → `false`** (command silently disabled).
+- `getHelpMessage()` is generated from enabled commands (the old hardcoded `MESSAGES.HELP_MESSAGE` was removed).
+- `feature.json` is read once at module load; changes need a restart.
 
-## Data Flow
+## Environment variables (`.env`, see `.env.example`)
 
-### Expense Logging Flow
+| Var | Used for |
+| --- | --- |
+| `WHITELISTED_NUMBERS` | Comma-separated numbers, no `+`/spaces. Cron sends to each as `<n>@c.us`. Note the inbound check in `index.js` uses `from.includes(WHITELISTED_NUMBERS)` — with more than one number it only matches if the whole string is a substring of `from`. |
+| `NOTION_TOKEN` | Notion integration token |
+| `NOTION_DATABASE_ID` | Expenses data source (stored as `data_source_id`) |
+| `PO_DATABASE_ID` | Pre-orders |
+| `WISHLIST_DATABASE_ID` | Wishlist |
+| `NOTION_LINK` | Returned by `!notionlink` (read at require-time in `constants.js`) |
+| `VERYFI_CLIENT_ID`, `VERYFI_AUTHORIZATION` (`username:api_key`) | Receipt OCR |
 
-1. User sends message with expense info
-2. Bot detects expense format (e.g., "makan nasi padang 20000")
-3. `handleExpenseInput()` parses amount
-4. Bot prompts for category selection
-5. `handleCategoryInput()` validates and confirms category
-6. `notionService.addExpense()` stores in Notion
-7. Bot confirms addition to user
+Never commit `.env`, `.wwebjs_auth/`, or real IDs/tokens.
 
-### Receipt Processing Flow
+## Notion schema (property names live in `constants.js`)
 
-1. User sends receipt image
-2. `handleReceiptMessage()` processes image
-3. Veryfi API extracts data (items, amounts)
-4. Bot displays extracted items for confirmation
-5. User confirms category
-6. Data stored in Notion with extracted details
+- **Expenses**: `Name` (title), `Amount` (number, IDR), `Category` (select), `Date` (date, stored as `YYYY-MM-DD`).
+- **PO tracker** (`PO_PROPERTIES`): `Name` (title), `Toko` (select on write; read as `rich_text` in `getPOs` — inconsistent), `Links` (url), `Release Date` (written as rich_text; read as `date` in `getPOs` — inconsistent), `Price`, `DP`, `Pelunas` (formula, never written), `Status Lunas` (formula), `Arrived ?` (select; note the `?`).
+- **Wishlist**: `Name` (title, duplicate-checked with `equals`), `Price`, `URL`, `Note` (rich_text), `Priority` (select), `Category` (select). Optional fields accept the literal `skip`.
+- Categories are **not hardcoded**: `getCategories()` queries expenses and collects the distinct `Category` values in use. A brand-new category can't be created from WhatsApp.
 
-### Search Flow
+## Receipts
 
-1. User sends `!search <term>`
-2. `handleSearchCommand()` calls `notionService.searchExpenses()`
-3. Notion API queries expenses where description contains term
-4. Results displayed with amount, category, and date
-5. Total shown at bottom
+- `index.js` checks `isImageMessage(message) && !isEnabled('receipt')` **before** calling `handleReceiptMessage`, so a disabled feature never spends Veryfi credits.
+- Failure contract: `handleReceiptMessage` reacts ❌ and throws `ReceiptError` (download failure, Veryfi error, no readable total, anything unexpected). `index.js` catches it, replies `error.message` and returns `false` (no ✅). Other errors still reach the generic `ERROR_MESSAGE` handler. Add a new failure by throwing `new ReceiptError(MESSAGES.RECEIPT_*)`; keep the message user-facing and put the raw error in `cause`.
+- `toReceiptError` maps Veryfi/axios failures: 401/403 → not configured, 429 → busy, 413 → too large, 400 → unreadable, 499/503/504/timeout → unavailable, else generic.
+- `processReceiptWithVeryfi(buffer, fileName, { idempotencyKey, retryDelayMs })`: the key (WhatsApp `message.id._serialized`, ≤255 chars) is sent as `Idempotency-Key` and `external_id`. **Only with a key** is one retry made (429/499/503/504, timeout, network error), honoring `retry-after` (capped 10 s). Timeout is 130 s (Veryfi's sync limit is 120 s). Never add retries without a stable key: a repeat could be billed twice.
+- Parsing: read Veryfi fields through `fieldValue`; dates go through `normalizeReceiptDate` (→ `YYYY-MM-DD`, falls back to today in Jakarta); an amount that rounds to ≤ 0 is rejected with `RECEIPT_NO_TOTAL` instead of offering to save 0; a non-IDR `currency_code` adds `RECEIPT_CURRENCY_WARNING` to the receipt message.
 
-### Daily Summary Flow
+## Budget
 
-1. Cron job triggers at midnight (Asia/Jakarta)
-2. `NotionService.todayExpenses()` fetches yesterday's expenses
-3. Summary formatted and sent to user
+`!budget <amount>` stores `{ monthly, updatedAt }` in `budget.json` at the repo root (via `NotionService.loadBudget/saveBudget`), not in Notion. `!budget` reports spent vs. budget with an alert at ≥80% and ≥100%. `budget.json` is local runtime state and is gitignored — don't commit it. Under Docker it is lost on container recreation unless a volume covers it. `parsePriceWithK` only understands `k` (the prompt text mentions `5m`, which is not parsed).
 
-## Environment Variables Required
+## Cron (`cron.js`, details in `CRON.md`)
 
-```env
-WHITELISTED_NUMBERS=6281234567890          # Comma-separated WhatsApp numbers
-NOTION_TOKEN=your_notion_api_key           # Notion integration token
-NOTION_DATABASE_ID=your_database_id        # Expenses database ID
-PO_DATABASE_ID=your_po_database_id         # PO tracker database ID
-WISHLIST_DATABASE_ID=your_wishlist_db_id   # Wishlist database ID
-NOTION_LINK=https://www.notion.so/...      # Notion database URL
-VERYFI_CLIENT_ID=your_client_id            # Veryfi OCR service client ID
-VERYFI_AUTHORIZATION=username:api_key      # Veryfi API credentials
-```
-
-## Notion Database Schema
-
-### Expenses Database Properties
-
-- **Name** (Title) - Expense description
-- **Amount** (Number) - Expense amount in IDR
-- **Category** (Select) - Auto-filled from categories
-- **Date** (Date) - Transaction date (defaults to today)
-
-### PO Tracker Database Properties
-
-- **Name** (Title) - PO identifier/name
-- **Toko** (Select) - Store/vendor name
-- **Links** (URL) - Product links
-- **Release Date** (Text) - Expected delivery date
-- **Price** (Number) - Full price
-- **DP** (Number) - Down payment
-- **Pelunas** (Number) - Final payment (calculated)
-- **Status Lunas** (Checkbox) - Payment completion status (calculated)
-- **Arrived** (Select) - Delivery status
-
-### Wishlist Database Properties
-
-- **Name** (Title) - Item name
-- **Price** (Number) - Item price
-- **URL** (URL) - Product link
-- **Note** (Text) - Additional notes
-- **Priority** (Select) - Priority level
-- **Category** (Select) - Item category
+- Daily summary `0 0 * * *` → yesterday's expenses to every whitelisted number.
+- Reminder `0 23 * * *` → `MESSAGES.EXPENSE_REMINDER`.
+- Both jobs are scheduled with `{ timezone: TIMEZONE }` (`Asia/Jakarta`), so they fire at Jakarta time regardless of the host/Docker timezone.
+- Started on `ready`, stopped on `disconnected`.
 
 ## Testing
 
-Test files located in `/test/`:
+- `jest.config.js` has `testMatch: ['**/test/**/*.js']`, so **every** `.js` in `test/` runs, including `test-*.js` files.
+- `test/e2e/e2e-commands.test.js` and `test/test-wishlist.js` mock `NotionService` with `jest.mock` — no network. They call exported handlers directly with a stub message `{ body, from, reply: jest.fn(), react: jest.fn() }`.
+- `test/test-notion-service.js` is the opposite: it mocks `@notionhq/client` and exercises the **real** `NotionService`, `notionHelpers` and `cron.getYesterdayExpenses` (filters, property payloads, formatting, skip handling, budget alerts). Use it when changing service code.
+- `test/test-flows.js` covers the shared PO/wishlist step runner (ordering, validation, cancel, retry after a failed save).
+- `test/test-routing.js` drives the real `message` listener from `index.js` with `NotionService`, `receipt` and `featureConfig` mocked (toggle guard before OCR, `ReceiptError` replies).
+- Receipt tests: `test-receipt-errors.js` (error mapping, `handleReceiptMessage` contract), `test-receipt-parsing.js` (dates, totals, currency), `test-receipt-request.js` (idempotency headers, retry). They mock `axios` and set the Veryfi env vars before `require`, because `receipt.js` reads them at load.
+- `test-receipt.js` / `test-list-expenses.js` mock their own collaborators (`test-list-expenses.js` only tests its own mock). `test.heic` at the root is a sample file.
+- Handlers are tested by importing `../../handler`; `index.js` is safe to `require` (it exports `{ client }`) because `client.initialize()` is guarded.
+- When adding a command: add a handler test with the Notion mock extended for the new service method.
 
-- `test-receipt.js` - Receipt processing validation
-- `test-price-validation.js` - Price parsing tests
-- `test-list-expenses.js` - Expense listing tests
-- `test-wishlist.js` - Wishlist functionality tests
-- `e2e/e2e-commands.test.js` - End-to-end command tests
+## Conventions
 
-Run tests with: `pnpm test`
+- 4-space indentation, single quotes, semicolons, `async/await`, `console.log` for tracing (no logger).
+- **Naming:** `camelCase` for variables, functions, object fields and feature keys (`notionLink`, `poList`); `UPPER_SNAKE_CASE` for constants and `MESSAGES` keys; `PascalCase` for classes. Keep acronyms uppercase inside function names (`handleListPOCommand`, `getPOs`, `addPO`). snake_case is allowed **only** for keys of Notion API payloads (`data_source_id`, `on_or_after`, `rich_text`, `page_size`). Filenames: modules that export a class/singleton are `PascalCase.js` (`NotionService.js`), everything else is `camelCase.js`.
+- **Method verbs on `NotionService`:** `get*` reads (`getMonthlyExpenses`, `getTodayExpenses`, `getMonthlySummary`, `getPOs`, `getWishlistItems`, `getRecentExpenses`, `getTopCategories`, `getBudgetStatus`), `add*` creates a Notion page, `set*` changes local state (`setBudget`), `check*` returns a boolean, `search*` filters by text. Handlers in `handler.js` are `handle<Thing>Command` (one-shot) or `handle<Thing>Input` (a step in a pending flow).
+- User-facing text goes in `MESSAGES` (`constants.js`), with `{placeholder}` replaced via `.replace()`. Note `.replace('{x}', value)` replaces only the first occurrence and interprets `$` patterns in the value. Command strings go in `COMMANDS`; don't write `'!foo'` literals in `index.js`.
+- Notion property names go through the `*_PROPERTIES` constants — don't inline strings in new code.
+- Shared logic lives in one place: `TIMEZONE`/`SKIP_KEYWORD` in `constants.js`, `addThousandSeparator` in `helper.js`, month/day ranges, filters and property read/write shapes in `notionHelpers.js`. Don't re-implement them inline.
+- Notion calls: go through `NotionService.queryDataSource(dataSourceId, params)` (wraps `notion.dataSources.query({ data_source_id })`). Outside `NotionService`, never reach into `notionService.notion` — add a method instead (as `getExpensesBetween` does for `cron.js`).
+- Errors: services log the raw error and throw a short `MESSAGES.FAILED_*` error; `index.js` catches and replies `MESSAGES.ERROR_MESSAGE`.
 
-## Workflow States
+## How to add a command
 
-The bot maintains state using three Maps:
+1. `constants.js`: add to `COMMANDS` and any strings to `MESSAGES`.
+2. `config/feature.json`: add an entry in the right category (key = display string, e.g. `"!foo <x>"`).
+3. `config/featureConfig.js`: add a `commandKeyMap` entry (short key → that display string).
+4. `NotionService.js` (if data access is needed; reuse `notionHelpers.js`) and `handler.js`: implement and export the handler. For a read-only command that just replies with a string, use `replyWith(message, () => notionService.getX())`. For a multi-question flow, add a `*_FLOW` config with `steps` and reuse `handleFlowInput`.
+5. `index.js`: import the handler and add a `case COMMANDS.X` in `routeMessage` (or a prefix check in `handleNonCommandMessage`) guarded by `if (!isEnabled('<shortKey>')) return false;`.
+6. Tests: extend the `NotionService` mock and add a test in `test/e2e/e2e-commands.test.js`; add a real-service case to `test/test-notion-service.js` for new service methods.
+7. Update README command table, this file, and (if user-visible) the help text via `config/feature.json`.
 
-1. **pendingExpenses** - Tracks users currently entering expense data
-   - Stores: categories list, amount, description, item details, isReceipt flag
-   - Cleared on completion or cancellation
+## Known issues / traps (verify before "fixing" — some may be intentional)
 
-2. **pendingPOs** - Tracks users entering PO information
-   - Stores: name, store, links, release date, price, DP, final payment
-   - Cleared on completion or cancellation
+- `getRecentExpenses`, `getTopCategories`, `getBudgetStatus` were switched to `notion.dataSources.query({ data_source_id })` to match the rest of the service. This has not been verified against a live Notion workspace (tests mock `NotionService`), so confirm `!recent`, `!top`, `!budget` manually.
+- `getRecentExpenses` filters to the current month before taking 10, so early in the month it returns fewer than 10.
+- `getMonthRange()` (used by `getMonthlyExpenses`/`getMonthlySummary`/`getRecentExpenses`/`getTopCategories`/`getBudgetStatus`) computes month bounds with the **host-local** `Date`, not `Asia/Jakarta`. `endDate` is the last day of the month at local 00:00 converted to UTC, so on a UTC+7 host it can fall on the previous UTC day — check month-boundary behavior before relying on it.
+- `getPOs` read property types for `Toko` and `Release Date` differ from `addPO` (see schema above).
+- `handleTodayCommand`/`handleSummarizeCommand` accept either a string or an object from the service; the e2e mock returns an object for `getMonthlyExpenses` although the real service returns a string.
+- The receipt behavior (retry with `Idempotency-Key`, error mapping, `country: 'ID'`, `document_type`/`auto_delete` params) is covered by mocked-`axios` tests only; it has not been run against live Veryfi. `document_type` and `auto_delete` were not found in the v8 parameter docs and may be ignored.
+- Receipt amounts are stored as IDR whatever `currency_code` says; non-IDR receipts only get a warning line (no conversion).
+- `Dockerfile` runs `npm install` (comment says pnpm) and `COPY pnpm-lock.yaml`, which is gitignored; `CMD` uses `pnpm`, which isn't installed in the image.
+- `.wwebjs_cache/*.html` and `test.heic` are committed; they are cache/sample artifacts, not source.
+- `BUDGET_WELCOME`/`BUDGET_CANCELLED` messages exist but no interactive budget flow uses them.
 
-3. **pendingWishlistItems** - Tracks users entering wishlist items
-   - Stores: name, price, url, note, priority, category
-   - Cleared on completion or cancellation
+## Skills
 
-## Error Handling
+- `.claude/skills/notion-api/` — Notion API + `@notionhq/client` v5 reference (data sources, filters, property shapes, limits, errors). Read `SKILL.md` before touching `NotionService.js`; `references/wa-bot-notes.md` lists Notion-related risks specific to this repo (no pagination on reads, ID-type ambiguity for PO/wishlist, Node 22 vs `node:20-slim`).
 
-- **Invalid Category**: Bot reprompts with available categories
-- **Invalid Amount**: Price parsing validates format
-- **Authentication Failure**: QR code re-displayed
-- **Notion Connection Error**: Error logged and user notified
-- **Receipt Processing Failure**: User prompted to try again or enter manually
-- **Disabled Command**: Command silently ignored
+- `.claude/skills/veryfi-api/` — Veryfi OCR API reference (auth, process-a-document params, Document response shape, limits, idempotency, webhooks, errors). Read `SKILL.md` before touching `receipt.js`; `references/wa-bot-notes.md` lists project-specific notes (what is fixed — idempotency, timeout, error mapping — and what is still open: currency conversion, categories, unverified params).
 
-## Key Features Implementation
+## Keeping docs in sync
 
-### WhatsApp Authentication
+When you add/remove a command, env var, cron job, Notion property, or change the toggle schema, update in the same change: this file, `README.md` (command table, structure, toggle JSON — the README's toggle example is the old flat format), and `CRON.md` for schedule changes.
 
-- QR code-based authentication on first run
-- Session persistence with automatic reconnection
-- Phone number whitelisting for security
-
-### Natural Language Processing
-
-- Freeform expense entry (e.g., "makan 15000")
-- Automatic K-suffix handling (e.g., "20k" → 20000)
-- Search by description using Notion's "contains" filter
-
-### Timezone Handling
-
-- All times in Asia/Jakarta (WIB)
-- Moment-timezone for consistent date handling
-- Daily summaries at midnight local time
-
-### Feature Toggles
-
-- Each command can be enabled/disabled via `config/feature.json`
-- Disabled commands are hidden from help message
-- Toggle checks before command execution in `index.js`
-
-## Common Modification Points
-
-1. **Add New Command**: 
-   - Add to `constants.js` COMMANDS
-   - Add to `config/feature.json` with enabled/description
-   - Add handler function in `handler.js`
-   - Add route in `index.js` with `isEnabled()` check
-2. **Change Categories**: Modify categories returned by `notionService.getCategories()`
-3. **Adjust Summary Schedule**: Update cron expression in `cron.js`
-4. **Modify Notion Fields**: Update properties in `constants.js` and queries in `NotionService.js`
-5. **Add Message Templates**: Insert in `constants.js` MESSAGES object
-6. **Change Timezone**: Update TIMEZONE in `handler.js` and `cron.js`
-7. **Toggle Feature**: Update `config/feature.json` enabled flag
-
-## Important Dependencies & Versions
-
-- `@notionhq/client: ^5.8.0` - Notion API client
-- `whatsapp-web.js` (fork) - Custom fork for stability
-- `node-cron: ^4.2.1` - Cron scheduling
-- `jest: ^30.2.0` - Testing framework (dev)
-
-## Development Notes
-
-- Uses pnpm workspaces (see pnpm-workspace.yaml)
-- Docker support available (see Dockerfile)
-- Environment validation on startup
-- Graceful shutdown on process termination
-- Logging to console for debugging
-
-## Future Enhancement Areas
-
-1. Multiple expense categories with icons
-2. Budget tracking and alerts
-3. Expense analytics and trends
-4. User preferences and customization
-5. Multi-user support with individual databases
-6. Receipt image quality validation
-7. Expense editing and deletion
-8. Recurring expense templates
-
----
-
-_Last Updated: February 2026_
-_For development questions, refer to README.md_
+_Last updated: November 2026_
