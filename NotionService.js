@@ -556,8 +556,8 @@ class NotionService {
         const endDate = new Date(today.getFullYear(), today.getMonth() + 1, 0).toISOString();
 
         try {
-            const response = await this.notion.databases.query({
-                database_id: this.data_source_id,
+            const response = await this.notion.dataSources.query({
+                data_source_id: this.data_source_id,
                 filter: {
                     and: [
                         {
@@ -616,8 +616,8 @@ class NotionService {
         const endDate = new Date(today.getFullYear(), today.getMonth() + 1, 0).toISOString();
 
         try {
-            const response = await this.notion.databases.query({
-                database_id: this.data_source_id,
+            const response = await this.notion.dataSources.query({
+                data_source_id: this.data_source_id,
                 filter: {
                     and: [
                         {
@@ -717,8 +717,8 @@ class NotionService {
         const startDate = new Date(today.getFullYear(), today.getMonth(), 1).toISOString();
         const endDate = new Date(today.getFullYear(), today.getMonth() + 1, 0).toISOString();
 
-        const response = await this.notion.databases.query({
-            database_id: this.data_source_id,
+        const response = await this.notion.dataSources.query({
+            data_source_id: this.data_source_id,
             filter: {
                 and: [
                     {
