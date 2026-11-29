@@ -200,11 +200,22 @@ async function routeMessage(message, userId, text) {
 client.on('message', async (message) => {
     console.log(MESSAGES.MESSAGE_RECEIVED);
 
-    if (!message.from.includes(process.env.WHITELISTED_NUMBERS)) return;
+    if (!process.env.WHITELISTED_NUMBERS) {
+        console.log(MESSAGES.IGNORED_NO_WHITELIST);
+        return;
+    }
+    if (!message.from.includes(process.env.WHITELISTED_NUMBERS)) {
+        // The sender id is shown so a mismatch (e.g. an @lid id instead of <number>@c.us) is visible
+        console.log(MESSAGES.IGNORED_NOT_WHITELISTED.replace('{from}', () => message.from));
+        return;
+    }
 
     message.react(REACTIONS.WATCHING);
 
-    if (message.fromMe) return;
+    if (message.fromMe) {
+        console.log(MESSAGES.IGNORED_FROM_ME);
+        return;
+    }
 
     const text = message.body;
     const userId = message.from;

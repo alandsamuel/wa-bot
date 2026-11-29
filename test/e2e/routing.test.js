@@ -52,6 +52,50 @@ beforeEach(() => {
     handler.pendingExpenses.clear();
 });
 
+describe('ignored messages are explained in the log', () => {
+    let log;
+    beforeEach(() => {
+        log = jest.spyOn(console, 'log').mockImplementation(() => {});
+    });
+    afterEach(() => log.mockRestore());
+
+    test('a sender that does not contain WHITELISTED_NUMBERS is ignored and logged with its id', async () => {
+        const message = stubMessage('!help', { from: '999@lid' });
+
+        await dispatch(message);
+
+        expect(message.reply).not.toHaveBeenCalled();
+        expect(log).toHaveBeenCalledWith(expect.stringContaining('"999@lid" does not contain WHITELISTED_NUMBERS'));
+    });
+
+    test('a missing WHITELISTED_NUMBERS is reported instead of silently dropping everything', async () => {
+        const original = process.env.WHITELISTED_NUMBERS;
+        delete process.env.WHITELISTED_NUMBERS;
+        try {
+            const message = stubMessage('!help');
+            await dispatch(message);
+
+            expect(message.reply).not.toHaveBeenCalled();
+            expect(log).toHaveBeenCalledWith(expect.stringContaining('WHITELISTED_NUMBERS is not set'));
+        } finally {
+            process.env.WHITELISTED_NUMBERS = original;
+        }
+    });
+
+    test('a whitelisted sender gets a reply', async () => {
+        const message = stubMessage('!help');
+        await dispatch(message);
+        expect(message.reply).toHaveBeenCalledWith('HELP');
+    });
+
+    test('a message sent by the bot account itself is ignored and logged', async () => {
+        const message = stubMessage('!help', { fromMe: true });
+        await dispatch(message);
+        expect(message.reply).not.toHaveBeenCalled();
+        expect(log).toHaveBeenCalledWith(expect.stringContaining('sent by the bot account itself'));
+    });
+});
+
 describe('receipt routing', () => {
     test('a disabled receipt feature never calls the OCR service', async () => {
         isImageMessage.mockReturnValue(true);
