@@ -60,7 +60,27 @@ A WhatsApp bot that helps you track and manage your expenses directly through Wh
    NOTION_LINK=https://www.notion.so/your-database
    VERYFI_CLIENT_ID=your_veryfi_client_id
    VERYFI_AUTHORIZATION=your_veryfi_username:your_veryfi_api_key
+   LOG_LEVEL=info
    ```
+
+## Debugging
+
+The bot logs through `logger.js` with the levels `error`, `warn`, `info` (default) and `debug`. To see what it is doing with each message, run:
+
+```bash
+pnpm start:debug        # same as: node . --debug
+# or set LOG_LEVEL=debug in .env
+```
+
+Debug mode adds, with a `HH:mm:ss.SSS LEVEL` prefix on every line:
+
+- the incoming message summary (id, sender, type, body), and why a message was ignored (not whitelisted, from the bot itself, feature disabled)
+- routing decisions, pending-flow state and step-by-step PO/wishlist/category handling
+- every Notion request (data source id, filter, sorts) with row counts and timings
+- Veryfi request/response digests (file size, idempotency key, status, vendor, total, line-item count) and retries
+- WhatsApp connection events (`loading_screen`, `authenticated`, `change_state`)
+
+API tokens, Veryfi credentials, image data and OCR text are never logged. Debug output includes the text of your messages, so don't share it publicly unredacted.
 
 ## Getting Your Notion Credentials
 
@@ -222,6 +242,7 @@ wa-bot/
 ├── .gitignore                  # Git exclusions
 ├── .env.example                # Environment variables template
 ├── package.json                # Project dependencies
+├── logger.js                   # Leveled logger (LOG_LEVEL / --debug)
 ├── jest.config.js              # Jest testing configuration
 ├── pnpm-workspace.yaml         # pnpm workspace config
 ├── CRON.md                     # Cron jobs documentation

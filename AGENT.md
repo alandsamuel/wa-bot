@@ -22,6 +22,7 @@ Capabilities: expense logging (free text + receipt image OCR), monthly/today/rec
 ```bash
 pnpm install        # install deps
 pnpm start          # node . — starts the bot; scan QR in terminal on first run
+pnpm start:debug    # node . --debug — same, with debug logging (or set LOG_LEVEL=debug)
 pnpm test           # jest (every *.test.js under test/)
 pnpm test:e2e       # jest test/e2e --runInBand
 docker build -t wa-bot . && docker run --env-file .env -v wa-auth:/app/.wwebjs_auth wa-bot
@@ -40,6 +41,7 @@ There is no lint or typecheck script. Do not run `pnpm start` to "verify" a chan
 | `receipt.js` | Image detection, media download, Veryfi OCR call (idempotent, one retry), formatting, and `extractReceiptForNotion`. `handleReceiptMessage` returns `null` **only** for non-image messages; every failure after an image is detected throws a `ReceiptError` whose `message` is user-facing (see "Receipts"). |
 | `cron.js` | Two `node-cron` jobs + `getYesterdayExpenses` (uses `NotionService.getExpensesBetween`) + `sendToWhitelistedNumbers`. See `CRON.md`. |
 | `constants.js` | `TIMEZONE` (`Asia/Jakarta`, the single definition), `SKIP_KEYWORD`, `COMMANDS`, `REACTIONS`, Notion property-name maps (`NOTION_PROPERTIES`, `PO_PROPERTIES`, `WISHLIST_PROPERTIES`), and **all** user-facing strings in `MESSAGES` (with `{placeholder}` tokens filled via `.replace()`). |
+| `logger.js` | Leveled logger over `console` (`error`/`warn`/`info`/`debug`). Level from `setLevel()`, then the `--debug` flag, then `LOG_LEVEL`, default `info`. Prefixes each line with Jakarta time + level. |
 | `helper.js` | `parsePriceWithK`, `addThousandSeparator` (the only thousands-separator implementation). |
 | `config/index.js` | whatsapp-web.js client options (LocalAuth `clientId: 'wa-bot'`, headless, `--no-sandbox`). Loads dotenv. |
 | `config/feature.json` | Feature toggles **and** help-message content (categorized). |
@@ -110,6 +112,7 @@ Matching is on `lowerText` for commands, but `cancel` is compared against the **
 | `NOTION_DATABASE_ID` | Expenses data source (stored as `data_source_id`) |
 | `PO_DATABASE_ID` | Pre-orders |
 | `WISHLIST_DATABASE_ID` | Wishlist |
+| `LOG_LEVEL` | Optional: `error` \| `warn` \| `info` (default) \| `debug`. `node . --debug` forces debug. |
 | `NOTION_LINK` | Returned by `!notionlink` (read at require-time in `constants.js`) |
 | `VERYFI_CLIENT_ID`, `VERYFI_AUTHORIZATION` (`username:api_key`) | Receipt OCR |
 
@@ -147,6 +150,7 @@ Never commit `.env`, `.wwebjs_auth/`, or real IDs/tokens.
 - `test/e2e/commands.test.js` and `test/unit/wishlist.test.js` mock `NotionService` with `jest.mock` — no network. They call exported handlers directly with a stub message `{ body, from, reply: jest.fn(), react: jest.fn() }`.
 - `test/unit/notion-service.test.js` is the opposite: it mocks `@notionhq/client` and exercises the **real** `NotionService`, `notionHelpers` and `cron.getYesterdayExpenses` (filters, property payloads, formatting, skip handling, budget alerts). Use it when changing service code.
 - `test/unit/notion-queries.test.js` asserts the exact Notion requests behind `!recent`/`!top`/`!budget` (time pinned to Feb 2026 with fake timers) and the `budget.json` round trip with `fs` mocked — never write the real `budget.json` from a test.
+- `test/unit/logger.test.js` covers level selection, filtering and formatting; tests that assert debug output call `logger.setLevel('debug')` and reset it with `setLevel(null)`. The logger delegates to `console.*`, so `jest.spyOn(console, 'log')` still works.
 - `test/unit/flows.test.js` covers the shared PO/wishlist step runner (ordering, validation, cancel, retry after a failed save).
 - `test/e2e/routing.test.js` drives the real `message` listener from `index.js` with `NotionService`, `receipt` and `featureConfig` mocked (toggle guard before OCR, `ReceiptError` replies).
 - Receipt tests (`test/unit/`): `receipt-errors.test.js` (error mapping, `handleReceiptMessage` contract), `receipt-parsing.test.js` (dates, totals, currency), `receipt-request.test.js` (idempotency headers, retry). They mock `axios` and set the Veryfi env vars before `require`, because `receipt.js` reads them at load.
@@ -156,7 +160,7 @@ Never commit `.env`, `.wwebjs_auth/`, or real IDs/tokens.
 
 ## Conventions
 
-- 4-space indentation, single quotes, semicolons, `async/await`, `console.log` for tracing (no logger).
+- 4-space indentation, single quotes, semicolons, `async/await`, use `logger` (`require('./logger')`), never `console.*` directly: `logger.error`/`warn` for failures, `logger.info` for events worth seeing by default (message received, expense added, cron runs), `logger.debug` for tracing (routing, flow steps, request summaries, timings). Never log secrets or raw payloads (tokens, Veryfi credentials, base64 images, OCR text) at any level; log digests instead (see `summarizeVeryfiDocument`).
 - **Naming:** `camelCase` for variables, functions, object fields and feature keys (`notionLink`, `poList`); `UPPER_SNAKE_CASE` for constants and `MESSAGES` keys; `PascalCase` for classes. Keep acronyms uppercase inside function names (`handleListPOCommand`, `getPOs`, `addPO`). snake_case is allowed **only** for keys of Notion API payloads (`data_source_id`, `on_or_after`, `rich_text`, `page_size`). Filenames: modules that export a class/singleton are `PascalCase.js` (`NotionService.js`), everything else is `camelCase.js`.
 - **Method verbs on `NotionService`:** `get*` reads (`getMonthlyExpenses`, `getTodayExpenses`, `getMonthlySummary`, `getPOs`, `getWishlistItems`, `getRecentExpenses`, `getTopCategories`, `getBudgetStatus`), `add*` creates a Notion page, `set*` changes local state (`setBudget`), `check*` returns a boolean, `search*` filters by text. Handlers in `handler.js` are `handle<Thing>Command` (one-shot) or `handle<Thing>Input` (a step in a pending flow).
 - User-facing text goes in `MESSAGES` (`constants.js`), with `{placeholder}` replaced via `.replace()`. Note `.replace('{x}', value)` replaces only the first occurrence and interprets `$` patterns in the value. Command strings go in `COMMANDS`; don't write `'!foo'` literals in `index.js`.
