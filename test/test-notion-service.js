@@ -71,6 +71,22 @@ describe('notionHelpers', () => {
         expect(helpers.toLocalDateString(new Date(2026, 0, 5))).toBe('2026-01-05');
     });
 
+    test('toLocalDateString returns a date-only string unchanged, whatever the host timezone', () => {
+        expect(helpers.toLocalDateString('2026-01-30')).toBe('2026-01-30');
+        expect(helpers.toLocalDateString('2026-01-30 00:00:00')).toBe('2026-01-30');
+        expect(helpers.toLocalDateString('2026-03-01T00:00:00.000Z')).toBe('2026-03-01');
+    });
+
+    test('toLocalDateString does not shift a date-only string on a host behind UTC', () => {
+        const original = process.env.TZ;
+        process.env.TZ = 'America/Los_Angeles';
+        try {
+            expect(helpers.toLocalDateString('2026-01-30')).toBe('2026-01-30');
+        } finally {
+            if (original === undefined) delete process.env.TZ; else process.env.TZ = original;
+        }
+    });
+
     test('parseExpensePage applies defaults for missing properties', () => {
         const parsed = helpers.parseExpensePage({ id: 'x', properties: {} });
         expect(parsed).toEqual({ id: 'x', name: 'No description', amount: 0, category: 'Uncategorized', date: null });

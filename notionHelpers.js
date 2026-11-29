@@ -58,8 +58,16 @@ function setOptionalProperty(properties, key, value, build) {
     }
 }
 
-/** Formats a Date as local YYYY-MM-DD (what the Notion Date column stores). */
+/**
+ * Formats a Date as local YYYY-MM-DD (what the Notion Date column stores).
+ * A string that already starts with YYYY-MM-DD (e.g. a receipt date) is returned as-is:
+ * `new Date('2026-01-30')` is UTC midnight, so reading it back with local getters would
+ * shift the day on hosts behind UTC.
+ */
 function toLocalDateString(date) {
+    if (typeof date === 'string' && /^\d{4}-\d{2}-\d{2}/.test(date)) {
+        return date.slice(0, 10);
+    }
     const d = new Date(date);
     const month = (d.getMonth() + 1).toString().padStart(2, '0');
     const day = d.getDate().toString().padStart(2, '0');
