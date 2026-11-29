@@ -1,11 +1,11 @@
 module.exports = {
     testEnvironment: 'node',
-    testMatch: ['**/test/**/*.js'],
+    testMatch: ['**/test/**/*.test.js'],
     collectCoverageFrom: [
         '*.js',
         '!index.js',
         '!config.js',
-        '!test*.js'
+        '!jest.config.js'
     ],
     coveragePathIgnorePatterns: [
         '/node_modules/',

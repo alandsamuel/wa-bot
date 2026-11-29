@@ -40,7 +40,7 @@
     "other": {
       "name": "🔗 Other",
       "commands": {
-        "!notionlink": { "description": "Get Notion database link", "enabled": true },
+        "!notionlink": { "description": "Get links to your Notion databases", "enabled": true },
         "Send receipt image": { "description": "Process receipt with Veryfi", "enabled": true }
       }
     }

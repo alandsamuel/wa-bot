@@ -1,24 +1,95 @@
 const notionService = require('./NotionService');
 const { COMMANDS, MESSAGES } = require('./constants');
-const { parsePriceWithK } = require('./helper');
+const logger = require('./logger');
+const { parsePriceWithK, addThousandSeparator } = require('./helper');
 const { getHelpMessage } = require('./config/featureConfig');
+const { getTodayDate } = require('./notionHelpers');
 
-const moment = require('moment-timezone');
-
-const TIMEZONE = 'Asia/Jakarta';
+// Pending state per user (keyed by WhatsApp id). A flow is "in progress" while the user has an entry.
 const pendingExpenses = new Map();
 const pendingWishlistItems = new Map();
+const pendingPOs = new Map();
 
-// Command handlers
-async function handleListCommand(message) {
-    console.log(MESSAGES.HANDLING_LIST);
-    const response = await notionService.listExpenses();
+// ---------- Shared helpers ----------
+
+/** Replies with the string returned by `fetchMessage()`. Used by the simple read-only commands. */
+async function replyWith(message, fetchMessage) {
+    const response = await fetchMessage();
     await message.reply(response);
 }
 
+/** Parses a price answer ("500000", "500k"); returns `{ value }` or `{ error }` for use as a flow step parser. */
+function priceParser(errorMessage) {
+    return (text) => {
+        const price = parsePriceWithK(text);
+        return isNaN(price) ? { error: errorMessage } : { value: price };
+    };
+}
+
+/**
+ * Runs one step of a multi-question flow (PO, wishlist).
+ *
+ * The current step is inferred from `Object.keys(data).length`, so each step must
+ * assign exactly one field, in order. A step is:
+ *   { field, prompt, parse? }
+ * where `prompt` is the question asked AFTER this step is answered (omit on the last step)
+ * and `parse(text)` may return `{ value }` or `{ error }` (async allowed) to validate the answer.
+ * On the last step `flow.complete(message, data)` runs and the pending entry is cleared.
+ */
+async function handleFlowInput(message, userId, text, flow) {
+    const data = flow.pending.get(userId);
+
+    if (text === COMMANDS.CANCEL) {
+        logger.info(`${flow.name} addition cancelled by user`);
+        await message.reply(flow.cancelMessage);
+        flow.pending.delete(userId);
+        return;
+    }
+
+    const stepIndex = Object.keys(data).length;
+    const step = flow.steps[stepIndex];
+    const isLastStep = stepIndex === flow.steps.length - 1;
+    logger.debug(`${flow.name} flow: step ${stepIndex + 1}/${flow.steps.length} (field "${step.field}"), answered so far:`, Object.keys(data));
+
+    try {
+        let value = text;
+        if (step.parse) {
+            const result = await step.parse(text);
+            if (result.error) {
+                logger.debug(`${flow.name} flow: answer for "${step.field}" rejected by validation; asking again`);
+                await message.reply(result.error);
+                return;
+            }
+            value = result.value;
+        }
+
+        if (isLastStep) {
+            logger.debug(`${flow.name} flow: last step answered, saving`);
+            // Only record the answer once saving succeeded, so a failure can be retried on the same step.
+            await flow.complete(message, { ...data, [step.field]: value });
+            flow.pending.delete(userId);
+            return;
+        }
+
+        data[step.field] = value;
+        flow.pending.set(userId, data);
+        await message.reply(step.prompt);
+    } catch (error) {
+        logger.error(`Error in ${flow.name} input handling:`, error);
+        await message.reply(MESSAGES.ERROR_MESSAGE.replace('{error}', error.message));
+    }
+}
+
+// ---------- Expense commands ----------
+
+async function handleListCommand(message) {
+    logger.debug(MESSAGES.HANDLING_LIST);
+    await replyWith(message, () => notionService.getMonthlyExpenses());
+}
+
 async function handleTodayCommand(message) {
-    console.log('Handling today command');
-    const response = await notionService.todayExpenses();
+    logger.debug('Handling today command');
+    const response = await notionService.getTodayExpenses();
 
     // If NotionService returns a pre-formatted string, send it directly
     if (typeof response === 'string') {
@@ -27,7 +98,6 @@ async function handleTodayCommand(message) {
     }
 
     // Format structured response into a readable message
-    const addThousandSeparator = (num) => num.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',');
     let msg = MESSAGES.EXPENSES_HEADER + '\n';
     const dateLabel = new Date().toLocaleDateString();
     msg += MESSAGES.EXPENSES_FOR_TODAY.replace('{date}', dateLabel) + '\n\n';
@@ -45,8 +115,8 @@ async function handleTodayCommand(message) {
 }
 
 async function handleNotionLinkCommand(message) {
-    console.log('Handling notion link command');
-    await message.reply(MESSAGES.NOTION_LINK_RESPONSE);
+    logger.debug('Handling notion link command');
+    await replyWith(message, () => notionService.getDatabaseLinks());
 }
 
 async function handleCategoryInput(message, userId, text) {
@@ -54,41 +124,34 @@ async function handleCategoryInput(message, userId, text) {
     const category = `${text.substring(0, 1).toUpperCase()}${text.substring(1, text.length).trim()}`;
 
     if (text === COMMANDS.CANCEL) {
-        console.log('Expense addition cancelled by user');
+        logger.info('Expense addition cancelled by user');
         await message.reply(MESSAGES.EXPENSE_CANCELLED);
         pendingExpenses.delete(userId);
         return;
     }
 
+    logger.debug(`Category input ${JSON.stringify(text)} normalized to ${JSON.stringify(category)}; known categories:`, expenseData.categories);
     if (!expenseData.categories.includes(category)) {
-        console.log(MESSAGES.INVALID_CATEGORY + category);
+        logger.info(MESSAGES.INVALID_CATEGORY + category);
         await message.reply(MESSAGES.INVALID_CATEGORY_RESPONSE.replace('{categories}', expenseData.categories.join('\n')));
         return;
     }
 
-    console.log(MESSAGES.ADDING_EXPENSE + category);
+    logger.info(MESSAGES.ADDING_EXPENSE + category);
 
-    // Check if this is a receipt or manual expense
-    if (expenseData.isReceipt) {
-        // For receipts, store with extracted data
-        await notionService.addExpense({
-            amount: expenseData.amount,
-            category,
-            description: expenseData.description,
-            date: expenseData.date
-        });
-        console.log('Receipt stored successfully in Notion');
-    } else {
-        // For manual expenses
-        await notionService.addExpense({
-            amount: Number(expenseData.amount),
-            category,
-            description: expenseData.description,
-            date: moment().tz(TIMEZONE).toISOString()
-        });
+    // Receipts keep their extracted amount/date; manual expenses are dated "now" (Jakarta)
+    const { isReceipt } = expenseData;
+    await notionService.addExpense({
+        amount: isReceipt ? expenseData.amount : Number(expenseData.amount),
+        category,
+        description: expenseData.description,
+        date: isReceipt ? expenseData.date : getTodayDate()
+    });
+    if (isReceipt) {
+        logger.info('Receipt stored successfully in Notion');
     }
 
-    const confirmMessage = expenseData.isReceipt
+    const confirmMessage = isReceipt
         ? MESSAGES.RECEIPT_STORED.replace('{vendor}', expenseData.description).replace('{amount}', expenseData.amount).replace('{category}', category)
         : MESSAGES.EXPENSE_ADDED.replace('{amount}', expenseData.amount).replace('{description}', expenseData.description).replace('{category}', category);
 
@@ -98,23 +161,44 @@ async function handleCategoryInput(message, userId, text) {
 
 async function handleExpenseInput(message, userId, text) {
     const expense = parseExpense(text);
+    logger.debug(`parseExpense(${JSON.stringify(text)}) ->`, expense);
     if (expense) {
-        console.log(MESSAGES.EXPENSE_DETECTED, expense);
+        logger.info(MESSAGES.EXPENSE_DETECTED, expense);
         const categories = await notionService.getCategories();
-        console.log(MESSAGES.CATEGORIES_FETCHED, categories);
+        logger.debug(MESSAGES.CATEGORIES_FETCHED, categories);
         pendingExpenses.set(userId, { ...expense, categories });
         await message.reply(MESSAGES.EXPENSE_DETECTED_PROMPT.replace('{description}', expense.description).replace('{amount}', expense.amount).replace('{categories}', categories.join('\n')));
     } else {
-        console.log(MESSAGES.NO_EXPENSE_DETECTED);
+        logger.info(MESSAGES.NO_EXPENSE_DETECTED);
         await message.reply(getHelpMessage());
     }
+}
+
+/** Starts the receipt flow: shows the OCR result, then asks the user to name the transaction. */
+async function startReceiptFlow(message, userId, receiptResult) {
+    // Show receipt details and ask to confirm description
+    await message.reply(receiptResult.formattedMessage);
+
+    // Get categories for the receipt flow
+    const categories = await notionService.getCategories();
+
+    // Store receipt data for pending confirmation
+    pendingExpenses.set(userId, {
+        ...receiptResult.receiptForNotion,
+        categories,
+        isReceipt: true,
+        phase: 'confirmDescription'
+    });
+
+    // Ask user to confirm or modify the description
+    await message.reply(MESSAGES.RECEIPT_ASKING_DESCRIPTION);
 }
 
 async function handleReceiptConfirmation(message, userId, text) {
     const receiptData = pendingExpenses.get(userId);
 
     if (text === COMMANDS.CANCEL) {
-        console.log('Receipt storage cancelled by user');
+        logger.info('Receipt storage cancelled by user');
         await message.reply(MESSAGES.EXPENSE_CANCELLED);
         pendingExpenses.delete(userId);
         return;
@@ -122,7 +206,7 @@ async function handleReceiptConfirmation(message, userId, text) {
 
     // Text is the confirmation for description
     const confirmedDescription = text.trim();
-    console.log('Receipt description confirmed:', confirmedDescription);
+    logger.debug('Receipt description confirmed:', confirmedDescription);
 
     // Update description if user provided a different one
     receiptData.description = confirmedDescription;
@@ -150,15 +234,14 @@ function parseExpense(text) {
 }
 
 async function handleSummarizeCommand(message) {
-    console.log('Handling summarize command');
-    const response = await notionService.summarizeExpenses();
+    logger.debug('Handling summarize command');
+    const response = await notionService.getMonthlySummary();
 
     if (typeof response === 'string') {
         await message.reply(response);
         return;
     }
 
-    const addThousandSeparator = (num) => num.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',');
     let msg = `📊 Summary for ${response.period}\n\n`;
     msg += `Total: Rp. ${addThousandSeparator(response.total)}\n`;
     msg += `Count: ${response.count}\n\n`;
@@ -170,149 +253,138 @@ async function handleSummarizeCommand(message) {
     await message.reply(msg);
 }
 
-async function handleListPOsCommand(message) {
-    console.log('Handling list POs command');
-    const response = await notionService.listPOs();
-    await message.reply(response);
-}
-
-async function handleWishlistCommand(message, userId) {
-    console.log('Handling wishlist command');
-    pendingWishlistItems.set(userId, {});
-    await message.reply(MESSAGES.WISHLIST_WELCOME);
-}
-
-async function handleWishlistInput(message, userId, text) {
-    const wishlistData = pendingWishlistItems.get(userId);
-
-    if (text === COMMANDS.CANCEL) {
-        console.log('Wishlist addition cancelled by user');
-        await message.reply(MESSAGES.WISHLIST_CANCELLED);
-        pendingWishlistItems.delete(userId);
-        return;
-    }
-
-    // Determine which step we're at
-    const step = Object.keys(wishlistData).length;
-
-    try {
-        switch (step) {
-            case 0:
-                // Name - Check for duplicates
-                const isDuplicate = await notionService.checkDuplicateWishlistName(text);
-                if (isDuplicate) {
-                    await message.reply(MESSAGES.WISHLIST_DUPLICATE.replace('{name}', text));
-                    return;
-                }
-                wishlistData.name = text;
-                pendingWishlistItems.set(userId, wishlistData);
-                await message.reply(MESSAGES.WISHLIST_ASKING_PRICE);
-                break;
-
-            case 1:
-                // Price (with k support)
-                const price = parsePriceWithK(text);
-                if (isNaN(price)) {
-                    await message.reply(MESSAGES.WISHLIST_INVALID_PRICE);
-                    return;
-                }
-                wishlistData.price = price;
-                pendingWishlistItems.set(userId, wishlistData);
-                await message.reply(MESSAGES.WISHLIST_ASKING_URL);
-                break;
-
-            case 2:
-                // URL (optional)
-                wishlistData.url = text;
-                pendingWishlistItems.set(userId, wishlistData);
-                await message.reply(MESSAGES.WISHLIST_ASKING_NOTE);
-                break;
-
-            case 3:
-                // Note (optional)
-                wishlistData.note = text;
-                pendingWishlistItems.set(userId, wishlistData);
-                await message.reply(MESSAGES.WISHLIST_ASKING_PRIORITY);
-                break;
-
-            case 4:
-                // Priority (optional)
-                wishlistData.priority = text;
-                pendingWishlistItems.set(userId, wishlistData);
-                await message.reply(MESSAGES.WISHLIST_ASKING_CATEGORY);
-                break;
-
-            case 5:
-                // Category (optional) - Final step
-                wishlistData.category = text;
-                console.log('Adding wishlist item:', wishlistData);
-
-                await notionService.addWishlistItem(wishlistData);
-                await message.reply(MESSAGES.WISHLIST_ADDED
-                    .replace('{name}', wishlistData.name)
-                    .replace('{price}', wishlistData.price));
-
-                pendingWishlistItems.delete(userId);
-                break;
-        }
-    } catch (error) {
-        console.error('Error in wishlist input handling:', error);
-        await message.reply(MESSAGES.ERROR_MESSAGE.replace('{error}', error.message));
-    }
-}
-
-async function handleListWishlistCommand(message) {
-    console.log('Handling wishlist list command');
-    const response = await notionService.listWishlistItems();
-    await message.reply(response);
-}
-
 async function handleSearchCommand(message, searchTerm) {
-    console.log('Handling search command for:', searchTerm);
-    const response = await notionService.searchExpenses(searchTerm);
-    await message.reply(response);
+    logger.debug('Handling search command for:', searchTerm);
+    await replyWith(message, () => notionService.searchExpenses(searchTerm));
 }
 
 async function handleRecentCommand(message) {
-    console.log('Handling recent command');
-    const response = await notionService.getRecentExpenses(10);
-    await message.reply(response);
+    logger.debug('Handling recent command');
+    await replyWith(message, () => notionService.getRecentExpenses(10));
 }
 
 async function handleTopCommand(message) {
-    console.log('Handling top categories command');
-    const response = await notionService.getTopCategories();
-    await message.reply(response);
+    logger.debug('Handling top categories command');
+    await replyWith(message, () => notionService.getTopCategories());
 }
 
 async function handleBudgetCommand(message, text) {
-    console.log('Handling budget command:', text);
-    
+    logger.debug('Handling budget command:', text);
+
     if (text && text.trim()) {
         const amount = parsePriceWithK(text.trim());
         if (isNaN(amount)) {
             await message.reply(MESSAGES.BUDGET_INVALID);
             return;
         }
-        const response = await notionService.setBudget(amount);
-        await message.reply(response);
+        await replyWith(message, () => notionService.setBudget(amount));
     } else {
-        const response = await notionService.getBudgetStatus();
-        await message.reply(response);
+        await replyWith(message, () => notionService.getBudgetStatus());
     }
+}
+
+// ---------- Pre-order (PO) flow ----------
+
+const PO_FLOW = {
+    name: 'PO',
+    pending: pendingPOs,
+    cancelMessage: MESSAGES.PO_CANCELLED,
+    steps: [
+        { field: 'name', prompt: MESSAGES.PO_ASKING_TOKO },
+        { field: 'toko', prompt: MESSAGES.PO_ASKING_LINKS },
+        { field: 'links', prompt: MESSAGES.PO_ASKING_RELEASE_DATE },
+        { field: 'releaseDate', prompt: MESSAGES.PO_ASKING_FULL_PRICE },
+        { field: 'fullPrice', prompt: MESSAGES.PO_ASKING_DP, parse: priceParser(MESSAGES.PO_INVALID_FULL_PRICE) },
+        { field: 'dp', parse: priceParser(MESSAGES.PO_INVALID_DP) }
+    ],
+    async complete(message, poData) {
+        logger.info('Adding PO:', poData);
+        await notionService.addPO(poData);
+        await message.reply(MESSAGES.PO_ADDED
+            .replace('{name}', poData.name)
+            .replace('{toko}', poData.toko)
+            .replace('{fullPrice}', poData.fullPrice));
+    }
+};
+
+async function handlePOCommand(message, userId) {
+    logger.debug('Handling PO command');
+    pendingPOs.set(userId, {});
+    await message.reply(MESSAGES.PO_WELCOME);
+}
+
+async function handlePOInput(message, userId, text) {
+    await handleFlowInput(message, userId, text, PO_FLOW);
+}
+
+async function handleListPOCommand(message) {
+    logger.debug('Handling list POs command');
+    await replyWith(message, () => notionService.getPOs());
+}
+
+// ---------- Wishlist flow ----------
+
+const WISHLIST_FLOW = {
+    name: 'Wishlist',
+    pending: pendingWishlistItems,
+    cancelMessage: MESSAGES.WISHLIST_CANCELLED,
+    steps: [
+        {
+            field: 'name',
+            prompt: MESSAGES.WISHLIST_ASKING_PRICE,
+            // Names must be unique in the wishlist
+            async parse(text) {
+                const isDuplicate = await notionService.checkDuplicateWishlistName(text);
+                return isDuplicate
+                    ? { error: MESSAGES.WISHLIST_DUPLICATE.replace('{name}', text) }
+                    : { value: text };
+            }
+        },
+        { field: 'price', prompt: MESSAGES.WISHLIST_ASKING_URL, parse: priceParser(MESSAGES.WISHLIST_INVALID_PRICE) },
+        { field: 'url', prompt: MESSAGES.WISHLIST_ASKING_NOTE },
+        { field: 'note', prompt: MESSAGES.WISHLIST_ASKING_PRIORITY },
+        { field: 'priority', prompt: MESSAGES.WISHLIST_ASKING_CATEGORY },
+        { field: 'category' }
+    ],
+    async complete(message, wishlistData) {
+        logger.info('Adding wishlist item:', wishlistData);
+        await notionService.addWishlistItem(wishlistData);
+        await message.reply(MESSAGES.WISHLIST_ADDED
+            .replace('{name}', wishlistData.name)
+            .replace('{price}', wishlistData.price));
+    }
+};
+
+async function handleWishlistCommand(message, userId) {
+    logger.debug('Handling wishlist command');
+    pendingWishlistItems.set(userId, {});
+    await message.reply(MESSAGES.WISHLIST_WELCOME);
+}
+
+async function handleWishlistInput(message, userId, text) {
+    await handleFlowInput(message, userId, text, WISHLIST_FLOW);
+}
+
+async function handleListWishlistCommand(message) {
+    logger.debug('Handling wishlist list command');
+    await replyWith(message, () => notionService.getWishlistItems());
 }
 
 module.exports = {
     pendingExpenses,
     pendingWishlistItems,
+    pendingPOs,
     handleListCommand,
     handleTodayCommand,
     handleNotionLinkCommand,
     handleCategoryInput,
     handleExpenseInput,
+    startReceiptFlow,
     handleSummarizeCommand,
     handleReceiptConfirmation,
-    handleListPOsCommand,
+    handlePOCommand,
+    handlePOInput,
+    handleListPOCommand,
     handleWishlistCommand,
     handleWishlistInput,
     handleListWishlistCommand,
@@ -320,4 +392,4 @@ module.exports = {
     handleRecentCommand,
     handleTopCommand,
     handleBudgetCommand
-}
+};

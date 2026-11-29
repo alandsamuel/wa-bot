@@ -2,7 +2,7 @@ require('dotenv').config();
 
 // We'll mock NotionService to avoid network calls and whatsapp-web.js Client to simulate messages
 jest.mock('../../NotionService', () => ({
-    listExpenses: jest.fn().mockResolvedValue({
+    getMonthlyExpenses: jest.fn().mockResolvedValue({
         total: 100000,
         count: 2,
         expenses: [
@@ -10,7 +10,7 @@ jest.mock('../../NotionService', () => ({
             { id: '2', amount: 50000, category: 'Transport', description: 'Taxi', date: '2026-02-07' }
         ]
     }),
-    todayExpenses: jest.fn().mockResolvedValue({
+    getTodayExpenses: jest.fn().mockResolvedValue({
         total: 75000,
         count: 2,
         expenses: [
@@ -20,17 +20,18 @@ jest.mock('../../NotionService', () => ({
     }),
     getCategories: jest.fn().mockResolvedValue(['Food', 'Transport', 'Shopping', 'Entertainment', 'Bills', 'Health', 'Other']),
     addExpense: jest.fn().mockResolvedValue({ success: true, id: 'new-123' }),
-    summarizeExpenses: jest.fn().mockResolvedValue({
+    getMonthlySummary: jest.fn().mockResolvedValue({
         total: 175000,
         count: 5,
         byCategory: { 'Food': 75000, 'Transport': 100000 },
         period: 'February 2026'
     }),
-    listPOs: jest.fn().mockResolvedValue('Pre-order list retrieved successfully'),
+    getDatabaseLinks: jest.fn().mockResolvedValue('Here are your Notion links:\nExpenses: https://www.notion.so/abc'),
+    getPOs: jest.fn().mockResolvedValue('Pre-order list retrieved successfully'),
     addPO: jest.fn().mockResolvedValue({ success: true, id: 'po-123' }),
     checkDuplicateWishlistName: jest.fn().mockResolvedValue(false),
     addWishlistItem: jest.fn().mockResolvedValue({ success: true, id: 'wish-123' }),
-    listWishlistItems: jest.fn().mockResolvedValue('Wishlist items retrieved successfully')
+    getWishlistItems: jest.fn().mockResolvedValue('Wishlist items retrieved successfully')
 }));
 
 const NotionService = require('../../NotionService');
@@ -48,7 +49,7 @@ function createMessageStub(body, from = '12345@s.whatsapp.net') {
 
 // Import handlers directly
 const handler = require('../../handler');
-const index = require('../../index');
+require('../../index'); // routing module must load without starting the client
 
 describe('E2E command handlers', () => {
     beforeEach(() => {
@@ -60,7 +61,7 @@ describe('E2E command handlers', () => {
         const msg = createMessageStub('!list');
         await handler.handleListCommand(msg);
 
-        expect(NotionService.listExpenses).toHaveBeenCalledTimes(1);
+        expect(NotionService.getMonthlyExpenses).toHaveBeenCalledTimes(1);
         expect(msg.reply).toHaveBeenCalled();
     });
 
@@ -68,7 +69,7 @@ describe('E2E command handlers', () => {
         const msg = createMessageStub('!today');
         await handler.handleTodayCommand(msg);
 
-        expect(NotionService.todayExpenses).toHaveBeenCalledTimes(1);
+        expect(NotionService.getTodayExpenses).toHaveBeenCalledTimes(1);
         expect(msg.reply).toHaveBeenCalled();
         const reply = msg.reply.mock.calls[0][0];
         expect(reply).toContain('recent expenses');
@@ -78,7 +79,7 @@ describe('E2E command handlers', () => {
         const msg = createMessageStub('!summarize');
         await handler.handleSummarizeCommand(msg);
 
-        expect(NotionService.summarizeExpenses).toHaveBeenCalledTimes(1);
+        expect(NotionService.getMonthlySummary).toHaveBeenCalledTimes(1);
         expect(msg.reply).toHaveBeenCalled();
         const reply = msg.reply.mock.calls[0][0];
         expect(reply).toContain('Summary');
@@ -89,37 +90,37 @@ describe('E2E command handlers', () => {
         const startMsg = createMessageStub('!po');
 
         // Start PO
-        await index.handlePOCommand(startMsg, userId);
+        await handler.handlePOCommand(startMsg, userId);
         expect(startMsg.reply).toHaveBeenCalled();
 
         // Provide name
         const nameMsg = createMessageStub('Awesome Widget', userId);
-        await index.handlePOInput(nameMsg, userId, 'Awesome Widget');
+        await handler.handlePOInput(nameMsg, userId, 'Awesome Widget');
         expect(nameMsg.reply).toHaveBeenCalled();
 
         // Toko
         const tokoMsg = createMessageStub('Toko X', userId);
-        await index.handlePOInput(tokoMsg, userId, 'Toko X');
+        await handler.handlePOInput(tokoMsg, userId, 'Toko X');
         expect(tokoMsg.reply).toHaveBeenCalled();
 
         // Links
         const linksMsg = createMessageStub('https://shop.example', userId);
-        await index.handlePOInput(linksMsg, userId, 'https://shop.example');
+        await handler.handlePOInput(linksMsg, userId, 'https://shop.example');
         expect(linksMsg.reply).toHaveBeenCalled();
 
         // Release date
         const rdMsg = createMessageStub('2026-05-01', userId);
-        await index.handlePOInput(rdMsg, userId, '2026-05-01');
+        await handler.handlePOInput(rdMsg, userId, '2026-05-01');
         expect(rdMsg.reply).toHaveBeenCalled();
 
         // Full price
         const fpMsg = createMessageStub('500k', userId);
-        await index.handlePOInput(fpMsg, userId, '500k');
+        await handler.handlePOInput(fpMsg, userId, '500k');
         expect(fpMsg.reply).toHaveBeenCalled();
 
         // DP - final
         const dpMsg = createMessageStub('100k', userId);
-        await index.handlePOInput(dpMsg, userId, '100k');
+        await handler.handlePOInput(dpMsg, userId, '100k');
         expect(NotionService.addPO).toHaveBeenCalled();
         expect(dpMsg.reply).toHaveBeenCalled();
     });
@@ -176,16 +177,15 @@ describe('E2E command handlers', () => {
         const msg = createMessageStub('!notionlink');
         await handler.handleNotionLinkCommand(msg);
 
-        expect(msg.reply).toHaveBeenCalled();
-        const reply = msg.reply.mock.calls[0][0];
-        expect(reply).toContain('Notion link');
+        expect(NotionService.getDatabaseLinks).toHaveBeenCalledTimes(1);
+        expect(msg.reply).toHaveBeenCalledWith('Here are your Notion links:\nExpenses: https://www.notion.so/abc');
     });
 
     test('!po list command', async () => {
         const msg = createMessageStub('!po list');
-        await index.handleListPOCommand(msg);
+        await handler.handleListPOCommand(msg);
 
-        expect(NotionService.listPOs).toHaveBeenCalledTimes(1);
+        expect(NotionService.getPOs).toHaveBeenCalledTimes(1);
         expect(msg.reply).toHaveBeenCalled();
     });
 
@@ -193,7 +193,7 @@ describe('E2E command handlers', () => {
         const msg = createMessageStub('!wishlist list');
         await handler.handleListWishlistCommand(msg);
 
-        expect(NotionService.listWishlistItems).toHaveBeenCalledTimes(1);
+        expect(NotionService.getWishlistItems).toHaveBeenCalledTimes(1);
         expect(msg.reply).toHaveBeenCalled();
     });
 
@@ -218,12 +218,12 @@ describe('E2E command handlers', () => {
         const startMsg = createMessageStub('!po', userId);
 
         // Start PO
-        await index.handlePOCommand(startMsg, userId);
+        await handler.handlePOCommand(startMsg, userId);
         expect(startMsg.reply).toHaveBeenCalled();
 
         // Cancel it immediately
         const cancelMsg = createMessageStub('cancel', userId);
-        await index.handlePOInput(cancelMsg, userId, 'cancel');
+        await handler.handlePOInput(cancelMsg, userId, 'cancel');
 
         expect(cancelMsg.reply).toHaveBeenCalledWith(expect.stringContaining('cancelled'));
     });

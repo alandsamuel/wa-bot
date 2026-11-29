@@ -1,3 +1,9 @@
+// Timezone used for dates, cron jobs and receipt fallbacks
+const TIMEZONE = 'Asia/Jakarta';
+
+// Value that lets the user skip an optional flow question
+const SKIP_KEYWORD = 'skip';
+
 // Commands
 const COMMANDS = {
     LIST: '!list',
@@ -5,7 +11,10 @@ const COMMANDS = {
     CANCEL: 'cancel',
     NOTION_LINK: '!notionlink',
     PO: '!po',
+    PO_LIST: '!po list',
     WISHLIST: '!wishlist',
+    WISHLIST_LIST: '!wishlist list',
+    SUMMARIZE: '!summarize',
     TEST_CRON: '!testcron',
     SEARCH: '!search',
     RECENT: '!recent',
@@ -55,8 +64,6 @@ const WISHLIST_PROPERTIES = {
 // Date Locale
 const DATE_LOCALE = 'en-US';
 
-const NOTION_LINK = process.env.NOTION_LINK;
-
 // Messages and Prompts
 const MESSAGES = {
     // System messages
@@ -67,7 +74,14 @@ const MESSAGES = {
     AUTH_FAILURE: 'AUTHENTICATION FAILURE:',
     DISCONNECTED: 'Bot Disconnected:',
     MESSAGE_RECEIVED: '=== MESSAGE RECEIVED ===',
-    NOTION_LINK_RESPONSE: `Here is your Notion link: ${NOTION_LINK}`,
+    IGNORED_NO_WHITELIST: 'Message ignored: WHITELISTED_NUMBERS is not set in the environment',
+    IGNORED_NOT_WHITELISTED: 'Message ignored: sender "{from}" does not contain WHITELISTED_NUMBERS',
+    IGNORED_FROM_ME: 'Message ignored: sent by the bot account itself',
+    TEST_CRON_START: '🧪 Testing daily summary...',
+    TEST_CRON_DONE: '✅ Daily summary test complete!',
+    NOTION_LINK_HEADER: 'Here are your Notion links:',
+    NOTION_LINK_ITEM: '{label}: {url}',
+    NOTION_LINK_NONE: 'No Notion database is configured (set NOTION_DATABASE_ID, PO_DATABASE_ID or WISHLIST_DATABASE_ID).',
 
     // Expense handling
     HANDLING_LIST: 'Handling expense list command',
@@ -83,7 +97,6 @@ const MESSAGES = {
     INVALID_CATEGORY_RESPONSE: '❌ Invalid category!\n\nAvailable categories:\n{categories}\n\nPlease enter a valid category:\n\nor type \'cancel\' to abort.',
     EXPENSE_ADDED: '✅ Expense added: {amount} - {description}\n📁 Category: {category}',
     EXPENSE_DETECTED_PROMPT: '📝 Expense detected: {description}\n💰 Amount: {amount}\n\nAvailable categories:\n{categories}\n\nPlease enter the category: \n or type \'cancel\' to abort.',
-    HELP_MESSAGE: '💡 Commands:\n• Type expense with amount: "makan nasi padang 20000"\n• !list - List monthly expenses\n• !today - Today\'s expenses\n• !recent - Show last 10 expenses\n• !top - Top spending categories\n• !summarize - Monthly summary by category\n• !search <term> - Search expenses by description\n• !budget - Show budget status\n• !budget <amount> - Set monthly budget\n• !po - Add pre-order (PO)\n• !po list - List all pre-orders\n• !wishlist - Add wishlist item\n• !wishlist list - List all wishlist items\n• !notionlink - Get Notion database link\n• Send receipt image - Process receipt with Veryfi\n• cancel - Cancel pending input',
 
     // Wishlist
     WISHLIST_WELCOME: '🛍️ Welcome to Wishlist!\n\nPlease provide the following details:\n\n1️⃣ Item Name: ',
@@ -115,9 +128,19 @@ const MESSAGES = {
     NO_SEARCH_RESULTS: 'No expenses found matching "{term}".',
 
     // Receipt handling
+    RECEIPT_ASKING_DESCRIPTION: '📝 What will we call this transaction are :\n(or type \'cancel\' to abort)',
     RECEIPT_PROCESSING: '⏳ Processing receipt...',
     RECEIPT_PROCESSED: '✅ Receipt processed successfully!',
     RECEIPT_ERROR: '❌ Error processing receipt:',
+    RECEIPT_DOWNLOAD_FAILED: '❌ I could not download that image from WhatsApp. Please send it again.',
+    RECEIPT_NOT_CONFIGURED: '❌ Receipt scanning is not set up correctly (Veryfi credentials were rejected or are missing). Please check the bot configuration.',
+    RECEIPT_RATE_LIMITED: '❌ Receipt scanning is busy right now. Please try again in a minute.',
+    RECEIPT_IMAGE_TOO_LARGE: '❌ That image is too large to scan. Please send a smaller or compressed photo.',
+    RECEIPT_UNREADABLE: '❌ The scanner could not read that image. Please send a clearer photo of the receipt.',
+    RECEIPT_UNAVAILABLE: '❌ The receipt scanner timed out or is unavailable. Please try again in a moment.',
+    RECEIPT_NO_TOTAL: '❌ I could not read a total amount from that receipt. Please send a clearer photo, or enter the expense manually (e.g. "makan 20k").',
+    RECEIPT_CURRENCY_WARNING: '⚠️ This receipt is in {currency}, not IDR. The amount will be saved as-is, so please check it.',
+    RECEIPT_FAILED:'❌ Something went wrong while scanning the receipt. Please try again, or enter the expense manually.',
     RECEIPT_STORED: '✅ Receipt stored: {vendor} - Rp. {amount}\n📁 Category: {category}',
 
     // Errors
@@ -136,6 +159,8 @@ const MESSAGES = {
     PO_ASKING_DP: '6️⃣ Down Payment/DP (e.g., 100000 or 100k): ',
     PO_ADDED: '✅ Pre-order added successfully!\n\n📦 Item: {name}\n🏪 Toko: {toko}\n💰 Full Price: Rp. {fullPrice}',
     PO_CANCELLED: '❌ Pre-order addition cancelled.',
+    PO_INVALID_FULL_PRICE: '❌ Please enter a valid number for Full Price (e.g., 500000 or 500k)',
+    PO_INVALID_DP: '❌ Please enter a valid number for DP (e.g., 100000 or 100k)',
     NO_POS_FOUND: 'No pre-orders found.',
     POS_HEADER: 'Here are your ongoing pre-orders:',
     PO_ITEM: '📦 {name}\n🏪 {toko}\n💰 Full: Rp. {fullPrice} | DP: Rp. {dp} | Pelunas: Rp. {pelunas}\n📅 Release: {releaseDate}\n✈️ Arrived: {arrived}\n',
@@ -162,12 +187,16 @@ const MESSAGES = {
 };
 
 // Date Format Options
+// timeZone UTC: the value formatted is a date-only string (YYYY-MM-DD), which JS parses as UTC midnight.
 const DATE_FORMAT_OPTIONS = {
     month: 'long',
-    year: 'numeric'
+    year: 'numeric',
+    timeZone: 'UTC'
 };
 
 module.exports = {
+    TIMEZONE,
+    SKIP_KEYWORD,
     COMMANDS,
     REACTIONS,
     NOTION_PROPERTIES,

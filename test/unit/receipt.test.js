@@ -1,8 +1,8 @@
 require('dotenv').config();
 
 // Mock the receipt module to avoid consuming API credits
-jest.mock('../receipt', () => {
-    const originalModule = jest.requireActual('../receipt');
+jest.mock('../../receipt', () => {
+    const originalModule = jest.requireActual('../../receipt');
 
     return {
         ...originalModule,
@@ -63,7 +63,7 @@ const {
     formatReceiptMessage,
     extractReceiptForNotion,
     bufferToBase64
-} = require('../receipt');
+} = require('../../receipt');
 
 /**
  * Receipt Processing Unit Tests (MOCKED)

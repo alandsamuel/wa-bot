@@ -1,8 +1,8 @@
 require('dotenv').config();
 
 // Mock the NotionService to avoid making actual API calls
-jest.mock('../NotionService', () => ({
-    listExpenses: jest.fn().mockResolvedValue([
+jest.mock('../../NotionService', () => ({
+    getMonthlyExpenses: jest.fn().mockResolvedValue([
         {
             id: 'expense-1',
             amount: 50000,
@@ -45,7 +45,7 @@ jest.mock('../NotionService', () => ({
         'Other'
     ]),
 
-    summarizeExpenses: jest.fn().mockResolvedValue({
+    getMonthlySummary: jest.fn().mockResolvedValue({
         total: 175000,
         count: 3,
         byCategory: {
@@ -56,7 +56,7 @@ jest.mock('../NotionService', () => ({
         period: 'This Month'
     }),
 
-    todayExpenses: jest.fn().mockResolvedValue({
+    getTodayExpenses: jest.fn().mockResolvedValue({
         total: 75000,
         count: 2,
         expenses: [
@@ -78,7 +78,7 @@ jest.mock('../NotionService', () => ({
     })
 }));
 
-const NotionService = require('../NotionService');
+const NotionService = require('../../NotionService');
 
 describe('NotionService', () => {
     beforeEach(() => {
@@ -86,9 +86,9 @@ describe('NotionService', () => {
         jest.clearAllMocks();
     });
 
-    describe('listExpenses', () => {
+    describe('getMonthlyExpenses', () => {
         it('should return a list of expenses', async () => {
-            const result = await NotionService.listExpenses();
+            const result = await NotionService.getMonthlyExpenses();
 
             expect(result).toBeDefined();
             expect(Array.isArray(result)).toBe(true);
@@ -98,11 +98,11 @@ describe('NotionService', () => {
             expect(result[0]).toHaveProperty('category');
             expect(result[0]).toHaveProperty('description');
             expect(result[0]).toHaveProperty('date');
-            expect(NotionService.listExpenses).toHaveBeenCalledTimes(1);
+            expect(NotionService.getMonthlyExpenses).toHaveBeenCalledTimes(1);
         });
 
         it('should return expenses with correct structure', async () => {
-            const result = await NotionService.listExpenses();
+            const result = await NotionService.getMonthlyExpenses();
 
             result.forEach(expense => {
                 expect(typeof expense.id).toBe('string');
@@ -170,9 +170,9 @@ describe('NotionService', () => {
         });
     });
 
-    describe('summarizeExpenses', () => {
+    describe('getMonthlySummary', () => {
         it('should return expense summary with totals', async () => {
-            const result = await NotionService.summarizeExpenses();
+            const result = await NotionService.getMonthlySummary();
 
             expect(result).toBeDefined();
             expect(result).toHaveProperty('total');
@@ -181,11 +181,11 @@ describe('NotionService', () => {
             expect(typeof result.total).toBe('number');
             expect(typeof result.count).toBe('number');
             expect(typeof result.byCategory).toBe('object');
-            expect(NotionService.summarizeExpenses).toHaveBeenCalledTimes(1);
+            expect(NotionService.getMonthlySummary).toHaveBeenCalledTimes(1);
         });
 
         it('should have valid category breakdown', async () => {
-            const result = await NotionService.summarizeExpenses();
+            const result = await NotionService.getMonthlySummary();
 
             expect(result.byCategory).toBeDefined();
             const categoryTotals = Object.values(result.byCategory);
@@ -195,26 +195,26 @@ describe('NotionService', () => {
         });
     });
 
-    describe('todayExpenses', () => {
+    describe('getTodayExpenses', () => {
         it('should return today\'s expenses', async () => {
-            const result = await NotionService.todayExpenses();
+            const result = await NotionService.getTodayExpenses();
 
             expect(result).toBeDefined();
             expect(result).toHaveProperty('total');
             expect(result).toHaveProperty('count');
             expect(result).toHaveProperty('expenses');
             expect(Array.isArray(result.expenses)).toBe(true);
-            expect(NotionService.todayExpenses).toHaveBeenCalledTimes(1);
+            expect(NotionService.getTodayExpenses).toHaveBeenCalledTimes(1);
         });
 
         it('should have matching count and expenses length', async () => {
-            const result = await NotionService.todayExpenses();
+            const result = await NotionService.getTodayExpenses();
 
             expect(result.count).toBe(result.expenses.length);
         });
 
         it('should have expenses with correct total', async () => {
-            const result = await NotionService.todayExpenses();
+            const result = await NotionService.getTodayExpenses();
 
             const calculatedTotal = result.expenses.reduce((sum, expense) => sum + expense.amount, 0);
             expect(calculatedTotal).toBe(result.total);
@@ -224,7 +224,7 @@ describe('NotionService', () => {
     describe('Integration Tests', () => {
         it('should handle multiple operations in sequence', async () => {
             // List expenses
-            const expenses = await NotionService.listExpenses();
+            const expenses = await NotionService.getMonthlyExpenses();
             expect(expenses).toBeDefined();
 
             // Add new expense
@@ -241,19 +241,19 @@ describe('NotionService', () => {
             expect(categories.length).toBeGreaterThan(0);
 
             // Get summary
-            const summary = await NotionService.summarizeExpenses();
+            const summary = await NotionService.getMonthlySummary();
             expect(summary.total).toBeGreaterThan(0);
 
             // Get today's expenses
-            const today = await NotionService.todayExpenses();
+            const today = await NotionService.getTodayExpenses();
             expect(today.count).toBeGreaterThanOrEqual(0);
 
             // Verify all methods were called
-            expect(NotionService.listExpenses).toHaveBeenCalled();
+            expect(NotionService.getMonthlyExpenses).toHaveBeenCalled();
             expect(NotionService.addExpense).toHaveBeenCalled();
             expect(NotionService.getCategories).toHaveBeenCalled();
-            expect(NotionService.summarizeExpenses).toHaveBeenCalled();
-            expect(NotionService.todayExpenses).toHaveBeenCalled();
+            expect(NotionService.getMonthlySummary).toHaveBeenCalled();
+            expect(NotionService.getTodayExpenses).toHaveBeenCalled();
         });
     });
 });

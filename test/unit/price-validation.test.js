@@ -1,4 +1,4 @@
-const { parsePriceWithK } = require('../helper');
+const { parsePriceWithK } = require('../../helper');
 
 describe('parsePriceWithK', () => {
     describe('Valid inputs', () => {

@@ -6,7 +6,8 @@
   "scripts": {
     "test": "jest",
     "test:e2e": "jest test/e2e --runInBand",
-    "start": "node ."
+    "start": "node .",
+    "start:debug": "node . --debug"
   },
   "keywords": [],
   "author": "",

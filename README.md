@@ -57,10 +57,29 @@ A WhatsApp bot that helps you track and manage your expenses directly through Wh
    NOTION_DATABASE_ID=your_database_id
    PO_DATABASE_ID=your_po_database_id
    WISHLIST_DATABASE_ID=your_wishlist_database_id
-   NOTION_LINK=https://www.notion.so/your-database
    VERYFI_CLIENT_ID=your_veryfi_client_id
    VERYFI_AUTHORIZATION=your_veryfi_username:your_veryfi_api_key
+   LOG_LEVEL=info
    ```
+
+## Debugging
+
+The bot logs through `logger.js` with the levels `error`, `warn`, `info` (default) and `debug`. To see what it is doing with each message, run:
+
+```bash
+pnpm start:debug        # same as: node . --debug
+# or set LOG_LEVEL=debug in .env
+```
+
+Debug mode adds, with a `HH:mm:ss.SSS LEVEL` prefix on every line:
+
+- the incoming message summary (id, sender, type, body), and why a message was ignored (not whitelisted, from the bot itself, feature disabled)
+- routing decisions, pending-flow state and step-by-step PO/wishlist/category handling
+- every Notion request (data source id, filter, sorts) with row counts and timings
+- Veryfi request/response digests (file size, idempotency key, status, vendor, total, line-item count) and retries
+- WhatsApp connection events (`loading_screen`, `authenticated`, `change_state`)
+
+API tokens, Veryfi credentials, image data and OCR text are never logged. Debug output includes the text of your messages, so don't share it publicly unredacted.
 
 ## Getting Your Notion Credentials
 
@@ -110,7 +129,7 @@ The bot will display a QR code on first run. Scan it with WhatsApp to authentica
 npm test
 ```
 
-Runs the complete test suite including unit tests and end-to-end tests (78 tests total).
+Runs the complete test suite including unit tests and end-to-end tests.
 
 #### Run End-to-End Tests Only
 
@@ -127,26 +146,9 @@ Runs end-to-end tests that verify all commands work correctly in isolation. Cove
 - Notion link command
 - Cancel operations for all interactive flows
 
-#### Test Notion Integration
+#### Notes on the test suite
 
-```bash
-node testListExpenses.js
-```
-
-Tests fetching and listing expenses from Notion.
-
-#### Test Veryfi Receipt Processing
-
-```bash
-node testReceipt.js
-```
-
-Tests the Veryfi API integration for receipt processing. Requires:
-
-1. A test receipt image named `test.jpeg` in the project root
-2. Valid Veryfi credentials in `.env`
-
-The test will display extracted receipt data and formatted output.
+All tests live in `test/` and run offline: Notion, Veryfi (`axios`), `fs` and the WhatsApp client are mocked, so no credentials, `.env` or sample image are needed. Run a single file with `npx jest test/unit/receipt-request.test.js`. `test/fixtures/test.heic` is an unused sample image.
 
 ### Commands
 
@@ -157,7 +159,12 @@ The test will display extracted receipt data and formatted output.
 | `!today`                  | Show today's expenses       | Displays all expenses for today with daily total    |
 | `!summarize`              | Monthly summary by category | Shows expenses breakdown by category                |
 | `!search <term>`          | Search expenses by description | Searches expenses matching the term              |
-| `!notionlink`             | Get Notion link             | Shares your Notion database link                    |
+| `!recent`                 | Show recent expenses        | Last 10 expenses this month                         |
+| `!top`                    | Top spending categories     | Category ranking with percentages this month        |
+| `!budget`                 | Show budget status          | Spent vs. monthly budget, alerts at 80% / 100%      |
+| `!budget <amount>`        | Set monthly budget          | e.g. `!budget 5000000` or `!budget 5000k`           |
+| `!help`                   | Show help                   | Lists enabled commands                              |
+| `!notionlink`             | Get Notion link             | Links to your expenses, PO and wishlist databases   |
 | `!po`                     | Add pre-order (PO)          | Start interactive flow to track pre-orders          |
 | `!po list`                | List all pre-orders         | Shows all pre-orders with details                   |
 | `!wishlist`               | Add wishlist item           | Start interactive flow to add items to wishlist     |
@@ -193,6 +200,8 @@ Simply send a receipt image to the bot and it will:
 
 Supported image formats: JPEG, PNG, WebP, GIF, BMP
 
+If a scan fails, the bot replies with the reason (credentials rejected, scanner busy or timed out, image too large or unreadable, no total found) instead of the generic help text. Receipts in a currency other than IDR are flagged with a warning; the amount is stored as-is.
+
 **Flow is identical to manual expenses** - you have full control over the description and category before storing.
 
 ## Docker Support
@@ -215,10 +224,11 @@ The `-v wa-auth:/app/.wwebjs_auth` flag persists WhatsApp session data across co
 
 ```
 wa-bot/
-├── index.js                    # Main bot entry point and event listeners
-├── handler.js                  # Command handlers and expense parsing logic
+├── index.js                    # Entry point: WhatsApp events + message routing only
+├── handler.js                  # All command handlers, PO/wishlist/receipt flows, expense parsing
 ├── cron.js                     # Daily summary cron job scheduler
 ├── NotionService.js            # Notion database integration and queries
+├── notionHelpers.js            # Date ranges, filters, Notion property readers/writers
 ├── constants.js                # Centralized constants and messages
 ├── helper.js                   # Helper utilities (price parsing, etc.)
 ├── receipt.js                  # Receipt processing logic
@@ -231,17 +241,29 @@ wa-bot/
 ├── .gitignore                  # Git exclusions
 ├── .env.example                # Environment variables template
 ├── package.json                # Project dependencies
+├── logger.js                   # Leveled logger (LOG_LEVEL / --debug)
 ├── jest.config.js              # Jest testing configuration
 ├── pnpm-workspace.yaml         # pnpm workspace config
 ├── CRON.md                     # Cron jobs documentation
-├── test/                       # Test suite
-│   ├── test-list-expenses.js   # Notion integration tests
-│   ├── test-receipt.js         # Receipt processing tests
-│   ├── test-price-validation.js# Price parsing tests
-│   ├── test-wishlist.js        # Wishlist functionality tests
-│   └── e2e/                    # End-to-end tests
-│       └── e2e-commands.test.js# Complete command flow tests
-├── AGENT.md                    # Agent context guide (for developers)
+├── test/                       # Test suite (*.test.js)
+│   ├── unit/                   # One module or flow at a time, collaborators mocked
+│   │   ├── notion-service.test.js   # NotionService / helpers / cron summary
+│   │   ├── notion-queries.test.js   # Exact Notion requests for !recent, !top, !budget
+│   │   ├── flows.test.js            # PO and wishlist step runner
+│   │   ├── receipt.test.js          # Receipt formatting / extraction
+│   │   ├── receipt-errors.test.js   # Receipt error mapping / ReceiptError contract
+│   │   ├── receipt-parsing.test.js  # Receipt date, total and currency handling
+│   │   ├── receipt-request.test.js  # Veryfi request: idempotency key, retry, timeout
+│   │   ├── list-expenses.test.js    # Expense listing
+│   │   ├── price-validation.test.js # Price parsing
+│   │   └── wishlist.test.js         # Wishlist handlers
+│   ├── e2e/
+│   │   ├── commands.test.js         # Complete command flows
+│   │   └── routing.test.js          # index.js message routing (toggles, receipt errors)
+│   └── fixtures/               # Sample files (test.heic)
+├── AGENT.md                    # Agent context guide (source of truth for AI agents)
+├── CLAUDE.md                   # Claude Code entry point (imports AGENT.md)
+├── AGENTS.md                   # Generic agent entry point (points to AGENT.md)
 └── README.md                   # This file
 ```
 
@@ -251,9 +273,10 @@ wa-bot/
 
 - **constants.js**: All hardcoded strings, commands, and messages centralized
 - **NotionService.js**: Encapsulated Notion API interactions and data fetching
-- **handler.js**: Separated command handlers and expense parsing logic for better modularity
+- **handler.js**: Command handlers and expense parsing; PO and wishlist share one declarative step runner
+- **notionHelpers.js**: Shared date-range, filter and Notion property helpers used by `NotionService` and `cron.js`
 - **cron.js**: Scheduled tasks management with configurable timing
-- **index.js**: Clean entry point with command routing via switch case
+- **index.js**: Clean entry point with command routing (`handlePendingFlows` → `routeMessage` → `handleNonCommandMessage`)
 - **config/**: Feature toggles and bot configuration
 - Modular design allowing easy testing and feature additions
 
@@ -278,20 +301,20 @@ Each command can be enabled or disabled via `config/feature.json`:
 
 ```json
 {
-  "commands": {
-    "list": { "enabled": true, "description": "List monthly expenses" },
-    "today": { "enabled": true, "description": "Today's expenses" },
-    "summarize": { "enabled": true, "description": "Monthly summary by category" },
-    "search": { "enabled": true, "description": "Search expenses by description" },
-    "po": { "enabled": true, "description": "Add pre-order (PO)" },
-    "poList": { "enabled": true, "description": "List all pre-orders" },
-    "wishlist": { "enabled": true, "description": "Add wishlist item" },
-    "wishlistList": { "enabled": true, "description": "List all wishlist items" },
-    "notionlink": { "enabled": true, "description": "Get Notion database link" },
-    "receipt": { "enabled": true, "description": "Process receipt with Veryfi" }
+  "help": { "header": "...", "footer": "...", "expenseExample": "..." },
+  "categories": {
+    "expenses": {
+      "name": "📊 Expenses",
+      "commands": {
+        "!list": { "description": "List monthly expenses", "enabled": true },
+        "!search <term>": { "description": "Search expenses by description", "enabled": true }
+      }
+    }
   }
 }
 ```
+
+Commands are grouped by category (expenses, budget, preorder, wishlist, other). The help message is generated from this file. Restart the bot after editing. See `AGENT.md` for how toggle keys map to commands.
 
 Disabled commands:
 - Won't appear in help message
@@ -304,7 +327,7 @@ Disabled commands:
 1. Add command constant in `constants.js`
 2. Add to `config/feature.json` with enabled flag and description
 3. Create handler function in `handler.js`
-4. Add case to switch statement in `index.js` with `isEnabled()` check
+4. Add a `case COMMANDS.X` in `routeMessage` (`index.js`) guarded by an `isEnabled()` check
 5. Use `getHelpMessage()` for dynamic help text
 
 ### Add New Message
