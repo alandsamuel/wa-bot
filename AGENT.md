@@ -109,12 +109,14 @@ Matching is on `lowerText` for commands, but `cancel` is compared against the **
 | --- | --- |
 | `WHITELISTED_NUMBERS` | Comma-separated numbers, no `+`/spaces. Cron sends to each as `<n>@c.us`. Note the inbound check in `index.js` uses `from.includes(WHITELISTED_NUMBERS)` — with more than one number it only matches if the whole string is a substring of `from`. |
 | `NOTION_TOKEN` | Notion integration token |
-| `NOTION_DATABASE_ID` | Expenses data source (stored as `data_source_id`) |
-| `PO_DATABASE_ID` | Pre-orders |
-| `WISHLIST_DATABASE_ID` | Wishlist |
+| `NOTION_DATABASE_ID` | Expenses database. Either a database id or a data source id: `NotionService.resolveDataSourceId` resolves it (see below) |
+| `PO_DATABASE_ID` | Pre-orders (same: database id or data source id) |
+| `WISHLIST_DATABASE_ID` | Wishlist (same). Must be the database itself, not a page that contains it |
 | `LOG_LEVEL` | Optional: `error` \| `warn` \| `info` (default) \| `debug`. `node . --debug` forces debug. |
 | `NOTION_LINK` | Returned by `!notionlink` (read at require-time in `constants.js`) |
 | `VERYFI_CLIENT_ID`, `VERYFI_AUTHORIZATION` (`username:api_key`) | Receipt OCR |
+
+Notion API 2025-09-03 queries and creates pages by **data source id**, but the id copied from a Notion URL is the **database id**. `NotionService.resolveDataSourceId(id)` calls `databases.retrieve` and uses `data_sources[0].id` (cached; if the id is not a database it is used as given), and `queryDataSource` / `dataSourceParent` call it for you. Always go through those two; never pass an env id straight to `notion.dataSources.query` or `pages.create`. Symptom of a wrong id: every Notion command replies `Failed to … from Notion` and debug mode shows `object_not_found`.
 
 Never commit `.env`, `.wwebjs_auth/`, or real IDs/tokens.
 
@@ -151,6 +153,7 @@ Never commit `.env`, `.wwebjs_auth/`, or real IDs/tokens.
 - `test/unit/notion-service.test.js` is the opposite: it mocks `@notionhq/client` and exercises the **real** `NotionService`, `notionHelpers` and `cron.getYesterdayExpenses` (filters, property payloads, formatting, skip handling, budget alerts). Use it when changing service code.
 - `test/unit/notion-queries.test.js` asserts the exact Notion requests behind `!recent`/`!top`/`!budget` (time pinned to Feb 2026 with fake timers) and the `budget.json` round trip with `fs` mocked — never write the real `budget.json` from a test.
 - `test/unit/logger.test.js` covers level selection, filtering and formatting; tests that assert debug output call `logger.setLevel('debug')` and reset it with `setLevel(null)`. The logger delegates to `console.*`, so `jest.spyOn(console, 'log')` still works.
+- `test/unit/notion-id-resolution.test.js` covers database id → data source id resolution (cache, several data sources, id already a data source, query and create parents). Notion client mocks in other tests must include `databases.retrieve` (rejecting `object_not_found` when their ids are data source ids).
 - `test/unit/flows.test.js` covers the shared PO/wishlist step runner (ordering, validation, cancel, retry after a failed save).
 - `test/e2e/routing.test.js` drives the real `message` listener from `index.js` with `NotionService`, `receipt` and `featureConfig` mocked (toggle guard before OCR, `ReceiptError` replies).
 - Receipt tests (`test/unit/`): `receipt-errors.test.js` (error mapping, `handleReceiptMessage` contract), `receipt-parsing.test.js` (dates, totals, currency), `receipt-request.test.js` (idempotency headers, retry). They mock `axios` and set the Veryfi env vars before `require`, because `receipt.js` reads them at load.
@@ -181,7 +184,7 @@ Never commit `.env`, `.wwebjs_auth/`, or real IDs/tokens.
 
 ## Known issues / traps (verify before "fixing" — some may be intentional)
 
-- `getRecentExpenses`, `getTopCategories`, `getBudgetStatus` were switched to `notion.dataSources.query({ data_source_id })` to match the rest of the service. `test/unit/notion-queries.test.js` pins the exact requests (data source id, current-month filter, sort, page size) against a mocked client, but this has not been verified against a live Notion workspace, so confirm `!recent`, `!top`, `!budget` manually.
+- `getRecentExpenses`, `getTopCategories`, `getBudgetStatus` were switched to `notion.dataSources.query({ data_source_id })` to match the rest of the service. `test/unit/notion-queries.test.js` pins the exact requests (data source id, current-month filter, sort, page size) against a mocked client, and `getCategories`, `getMonthlyExpenses`, `getRecentExpenses` and `getPOs` were run read-only against a live workspace (after id resolution was added). `!top`, `!budget`, search, and writes (`addExpense`, `addPO`, `addWishlistItem`) were not run live, so confirm them manually.
 - `getRecentExpenses` filters to the current month before taking 10, so early in the month it returns fewer than 10.
 - `getMonthRange()` (used by `getMonthlyExpenses`/`getMonthlySummary`/`getRecentExpenses`/`getTopCategories`/`getBudgetStatus`) computes month bounds with the **host-local** `Date`, not `Asia/Jakarta`. `endDate` is the last day of the month at local 00:00 converted to UTC, so on a UTC+7 host it can fall on the previous UTC day — check month-boundary behavior before relying on it.
 - `getPOs` read property types for `Toko` and `Release Date` differ from `addPO` (see schema above).
@@ -194,7 +197,7 @@ Never commit `.env`, `.wwebjs_auth/`, or real IDs/tokens.
 
 ## Skills
 
-- `.claude/skills/notion-api/` — Notion API + `@notionhq/client` v5 reference (data sources, filters, property shapes, limits, errors). Read `SKILL.md` before touching `NotionService.js`; `references/wa-bot-notes.md` lists Notion-related risks specific to this repo (no pagination on reads, ID-type ambiguity for PO/wishlist, Node 22 vs `node:20-slim`).
+- `.claude/skills/notion-api/` — Notion API + `@notionhq/client` v5 reference (data sources, filters, property shapes, limits, errors). Read `SKILL.md` before touching `NotionService.js`; `references/wa-bot-notes.md` lists Notion-related risks specific to this repo (no pagination on reads, database-id vs data-source-id resolution, Node 22 vs `node:20-slim`).
 
 - `.claude/skills/veryfi-api/` — Veryfi OCR API reference (auth, process-a-document params, Document response shape, limits, idempotency, webhooks, errors). Read `SKILL.md` before touching `receipt.js`; `references/wa-bot-notes.md` lists project-specific notes (what is fixed — idempotency, timeout, error mapping — and what is still open: currency conversion, categories, unverified params).
 
