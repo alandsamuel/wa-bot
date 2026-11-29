@@ -41,16 +41,26 @@ beforeEach(() => {
 });
 
 describe('notionHelpers', () => {
-    test('getMonthRange returns first and last day of the month', () => {
-        const { startDate, endDate } = helpers.getMonthRange(new Date(2026, 1, 15));
-        expect(new Date(startDate).getTime()).toBe(new Date(2026, 1, 1).getTime());
-        expect(new Date(endDate).getTime()).toBe(new Date(2026, 2, 0).getTime());
+    test('getMonthRange returns the first and last day of the Jakarta month as YYYY-MM-DD', () => {
+        expect(helpers.getMonthRange(new Date('2026-02-15T05:00:00Z'))).toEqual({ startDate: '2026-02-01', endDate: '2026-02-28' });
+        expect(helpers.getMonthRange(new Date('2026-11-15T05:00:00Z'))).toEqual({ startDate: '2026-11-01', endDate: '2026-11-30' });
     });
 
-    test('getDayRange spans the whole local day', () => {
-        const { startDate, endDate } = helpers.getDayRange(new Date(2026, 1, 15, 10, 30));
-        expect(new Date(startDate).getTime()).toBe(new Date(2026, 1, 15).getTime());
-        expect(new Date(endDate).getTime()).toBe(new Date(2026, 1, 15, 23, 59, 59).getTime());
+    test('getMonthRange follows the Jakarta calendar, not UTC, at the month boundary', () => {
+        // 2026-11-30 17:30Z is already 2026-12-01 00:30 in Jakarta (UTC+7)
+        expect(helpers.getMonthRange(new Date('2026-11-30T17:30:00Z'))).toEqual({ startDate: '2026-12-01', endDate: '2026-12-31' });
+        // 2026-11-30 16:30Z is still 2026-11-30 23:30 in Jakarta
+        expect(helpers.getMonthRange(new Date('2026-11-30T16:30:00Z')).endDate).toBe('2026-11-30');
+    });
+
+    test('getDayRange is the single Jakarta calendar day as YYYY-MM-DD', () => {
+        expect(helpers.getDayRange(new Date('2026-02-15T03:30:00Z'))).toEqual({ startDate: '2026-02-15', endDate: '2026-02-15' });
+    });
+
+    test('getTodayDate is the Jakarta date: 00:43 on the 30th is not the 29th (UTC)', () => {
+        // The bug: an ISO instant (2026-11-29T17:43:00Z) was cut to its UTC date and saved as the previous day.
+        expect(helpers.getTodayDate(new Date('2026-11-29T17:43:00Z'))).toBe('2026-11-30');
+        expect(helpers.getTodayDate(new Date('2026-11-30T16:59:00Z'))).toBe('2026-11-30');
     });
 
     test('dateRangeFilter builds an and-filter on the Date property', () => {

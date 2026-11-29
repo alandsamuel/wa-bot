@@ -187,9 +187,11 @@ const MESSAGES = {
 };
 
 // Date Format Options
+// timeZone UTC: the value formatted is a date-only string (YYYY-MM-DD), which JS parses as UTC midnight.
 const DATE_FORMAT_OPTIONS = {
     month: 'long',
-    year: 'numeric'
+    year: 'numeric',
+    timeZone: 'UTC'
 };
 
 module.exports = {

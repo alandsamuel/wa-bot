@@ -1,24 +1,33 @@
 // Pure helpers shared by NotionService and its callers: date ranges, filters,
 // property writers (build Notion payloads) and property readers (parse pages).
-const { NOTION_PROPERTIES, SKIP_KEYWORD } = require('./constants');
+const moment = require('moment-timezone');
+const { NOTION_PROPERTIES, SKIP_KEYWORD, TIMEZONE } = require('./constants');
 
 // ---------- Date ranges ----------
-// NOTE: bounds use the host-local Date (see "Known issues" in AGENT.md).
+// Bounds are Asia/Jakarta calendar dates (YYYY-MM-DD), whatever the host timezone. Notion compares a
+// date-only filter value by day, so rows stored as a date or as a date with a time both match.
+// (ISO instants such as 2026-11-29T17:00:00.000Z were off by a day at both ends of the month.)
 
-/** First and last day of the current month as ISO strings. */
+const DATE_ONLY_FORMAT = 'YYYY-MM-DD';
+
+/** First and last day of the month containing `now` (Jakarta), as YYYY-MM-DD. */
 function getMonthRange(now = new Date()) {
+    const month = moment(now).tz(TIMEZONE);
     return {
-        startDate: new Date(now.getFullYear(), now.getMonth(), 1).toISOString(),
-        endDate: new Date(now.getFullYear(), now.getMonth() + 1, 0).toISOString()
+        startDate: month.clone().startOf('month').format(DATE_ONLY_FORMAT),
+        endDate: month.clone().endOf('month').format(DATE_ONLY_FORMAT)
     };
 }
 
-/** Start (00:00:00) and end (23:59:59) of the current day as ISO strings. */
+/** The day containing `now` (Jakarta), as YYYY-MM-DD for both bounds. */
 function getDayRange(now = new Date()) {
-    return {
-        startDate: new Date(now.getFullYear(), now.getMonth(), now.getDate()).toISOString(),
-        endDate: new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59).toISOString()
-    };
+    const day = moment(now).tz(TIMEZONE).format(DATE_ONLY_FORMAT);
+    return { startDate: day, endDate: day };
+}
+
+/** Today's date in Jakarta as YYYY-MM-DD (what the Notion Date column stores for a new expense). */
+function getTodayDate(now = new Date()) {
+    return getDayRange(now).startDate;
 }
 
 // ---------- Filters / sorts ----------
@@ -109,6 +118,7 @@ function groupByCategory(expenses) {
 module.exports = {
     getMonthRange,
     getDayRange,
+    getTodayDate,
     dateRangeFilter,
     sortBy,
     titleProp,

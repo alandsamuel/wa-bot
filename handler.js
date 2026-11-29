@@ -1,10 +1,9 @@
 const notionService = require('./NotionService');
-const { COMMANDS, MESSAGES, TIMEZONE } = require('./constants');
+const { COMMANDS, MESSAGES } = require('./constants');
 const logger = require('./logger');
 const { parsePriceWithK, addThousandSeparator } = require('./helper');
 const { getHelpMessage } = require('./config/featureConfig');
-
-const moment = require('moment-timezone');
+const { getTodayDate } = require('./notionHelpers');
 
 // Pending state per user (keyed by WhatsApp id). A flow is "in progress" while the user has an entry.
 const pendingExpenses = new Map();
@@ -146,7 +145,7 @@ async function handleCategoryInput(message, userId, text) {
         amount: isReceipt ? expenseData.amount : Number(expenseData.amount),
         category,
         description: expenseData.description,
-        date: isReceipt ? expenseData.date : moment().tz(TIMEZONE).toISOString()
+        date: isReceipt ? expenseData.date : getTodayDate()
     });
     if (isReceipt) {
         logger.info('Receipt stored successfully in Notion');

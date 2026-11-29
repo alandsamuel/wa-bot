@@ -16,8 +16,9 @@ let reminderTask = null;
 async function getYesterdayExpenses() {
     const yesterday = moment().tz(TIMEZONE).subtract(1, 'day');
 
-    const startDate = yesterday.clone().startOf('day').toISOString();
-    const endDate = yesterday.clone().endOf('day').toISOString();
+    // Date-only bounds (Jakarta day): ISO instants shifted the filter by a day for date-only rows
+    const startDate = yesterday.format('YYYY-MM-DD');
+    const endDate = startDate;
 
     try {
         const expenses = await notionService.getExpensesBetween(startDate, endDate);

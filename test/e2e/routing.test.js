@@ -23,6 +23,7 @@ jest.mock('../../config/featureConfig', () => ({
 
 process.env.WHITELISTED_NUMBERS = '6281234';
 
+const NotionService = require('../../NotionService');
 const { handleReceiptMessage, isImageMessage, ReceiptError } = require('../../receipt');
 const { isEnabled } = require('../../config/featureConfig');
 const { client } = require('../../index');
@@ -191,6 +192,18 @@ describe('receipt routing', () => {
 
         expect(message.reply).toHaveBeenCalledWith('Error: boom');
         console.error.mockRestore();
+    });
+
+    test('an expense typed just after midnight in Jakarta is dated that Jakarta day, not the UTC day before', async () => {
+        jest.useFakeTimers({ now: new Date('2026-11-29T17:43:00Z'), doNotFake: ['nextTick', 'setImmediate', 'clearImmediate', 'setInterval', 'clearInterval', 'setTimeout', 'clearTimeout', 'queueMicrotask', 'performance'] });
+        try {
+            await dispatch(stubMessage('chatime 28k'));
+            await dispatch(stubMessage('Food'));
+        } finally {
+            jest.useRealTimers();
+        }
+
+        expect(NotionService.addExpense).toHaveBeenCalledWith(expect.objectContaining({ description: 'chatime', date: '2026-11-30' }));
     });
 
     test('plain text is still parsed as an expense when receipts are disabled', async () => {
