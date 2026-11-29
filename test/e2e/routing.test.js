@@ -1,9 +1,9 @@
 // Drives the real message listener registered in index.js with stubbed collaborators.
-jest.mock('../NotionService', () => ({
+jest.mock('../../NotionService', () => ({
     getCategories: jest.fn().mockResolvedValue(['Food']),
     addExpense: jest.fn()
 }));
-jest.mock('../receipt', () => {
+jest.mock('../../receipt', () => {
     class ReceiptError extends Error {
         constructor(message, cause) {
             super(message);
@@ -16,17 +16,17 @@ jest.mock('../receipt', () => {
         isImageMessage: jest.fn()
     };
 });
-jest.mock('../config/featureConfig', () => ({
+jest.mock('../../config/featureConfig', () => ({
     isEnabled: jest.fn().mockReturnValue(true),
     getHelpMessage: jest.fn().mockReturnValue('HELP')
 }));
 
 process.env.WHITELISTED_NUMBERS = '6281234';
 
-const { handleReceiptMessage, isImageMessage, ReceiptError } = require('../receipt');
-const { isEnabled } = require('../config/featureConfig');
-const { client } = require('../index');
-const handler = require('../handler');
+const { handleReceiptMessage, isImageMessage, ReceiptError } = require('../../receipt');
+const { isEnabled } = require('../../config/featureConfig');
+const { client } = require('../../index');
+const handler = require('../../handler');
 
 const USER = '6281234@c.us';
 

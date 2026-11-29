@@ -1,7 +1,7 @@
 require('dotenv').config();
 
 // Mock the NotionService to avoid API calls
-jest.mock('../NotionService', () => {
+jest.mock('../../NotionService', () => {
     return {
         checkDuplicateWishlistName: jest.fn(),
         getWishlistItems: jest.fn(),
@@ -9,14 +9,14 @@ jest.mock('../NotionService', () => {
     };
 });
 
-const notionService = require('../NotionService');
+const notionService = require('../../NotionService');
 const {
     handleWishlistCommand,
     handleWishlistInput,
     handleListWishlistCommand,
     pendingWishlistItems
-} = require('../handler');
-const { MESSAGES, COMMANDS } = require('../constants');
+} = require('../../handler');
+const { MESSAGES, COMMANDS } = require('../../constants');
 
 describe('Wishlist Feature', () => {
     // Mock message object

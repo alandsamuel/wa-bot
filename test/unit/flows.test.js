@@ -1,13 +1,13 @@
 // Covers the shared multi-step flow runner (handleFlowInput) through the PO and wishlist handlers.
-jest.mock('../NotionService', () => ({
+jest.mock('../../NotionService', () => ({
     addPO: jest.fn().mockResolvedValue('ok'),
     addWishlistItem: jest.fn().mockResolvedValue('ok'),
     checkDuplicateWishlistName: jest.fn().mockResolvedValue(false)
 }));
 
-const notionService = require('../NotionService');
-const handler = require('../handler');
-const { MESSAGES } = require('../constants');
+const notionService = require('../../NotionService');
+const handler = require('../../handler');
+const { MESSAGES } = require('../../constants');
 
 const userId = 'flow-user@c.us';
 const stubMessage = () => ({ reply: jest.fn().mockResolvedValue(true) });

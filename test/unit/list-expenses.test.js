@@ -1,7 +1,7 @@
 require('dotenv').config();
 
 // Mock the NotionService to avoid making actual API calls
-jest.mock('../NotionService', () => ({
+jest.mock('../../NotionService', () => ({
     getMonthlyExpenses: jest.fn().mockResolvedValue([
         {
             id: 'expense-1',
@@ -78,7 +78,7 @@ jest.mock('../NotionService', () => ({
     })
 }));
 
-const NotionService = require('../NotionService');
+const NotionService = require('../../NotionService');
 
 describe('NotionService', () => {
     beforeEach(() => {

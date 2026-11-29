@@ -15,9 +15,9 @@ process.env.PO_DATABASE_ID = 'po-ds';
 process.env.WISHLIST_DATABASE_ID = 'wishlist-ds';
 
 const fs = require('fs');
-const notionService = require('../NotionService');
-const { getMonthRange } = require('../notionHelpers');
-const { MESSAGES, NOTION_PROPERTIES } = require('../constants');
+const notionService = require('../../NotionService');
+const { getMonthRange } = require('../../notionHelpers');
+const { MESSAGES, NOTION_PROPERTIES } = require('../../constants');
 
 const expensePage = (name, amount, category, date) => ({
     id: `id-${name}`,

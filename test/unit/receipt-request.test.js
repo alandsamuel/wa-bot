@@ -5,8 +5,8 @@ process.env.VERYFI_CLIENT_ID = 'client';
 process.env.VERYFI_AUTHORIZATION = 'user:key';
 
 const axios = require('axios');
-const receipt = require('../receipt');
-const { MESSAGES } = require('../constants');
+const receipt = require('../../receipt');
+const { MESSAGES } = require('../../constants');
 
 const buffer = Buffer.from('img');
 const OK = { data: { id: 42 } };

@@ -13,9 +13,9 @@ process.env.NOTION_DATABASE_ID = 'expenses-ds';
 process.env.PO_DATABASE_ID = 'po-ds';
 process.env.WISHLIST_DATABASE_ID = 'wishlist-ds';
 
-const notionService = require('../NotionService');
-const helpers = require('../notionHelpers');
-const { MESSAGES, NOTION_PROPERTIES, PO_PROPERTIES, WISHLIST_PROPERTIES } = require('../constants');
+const notionService = require('../../NotionService');
+const helpers = require('../../notionHelpers');
+const { MESSAGES, NOTION_PROPERTIES, PO_PROPERTIES, WISHLIST_PROPERTIES } = require('../../constants');
 
 const expensePage = (name, amount, category, date) => ({
     id: `id-${name}`,
@@ -283,7 +283,7 @@ describe('NotionService PO and wishlist', () => {
 describe('cron getYesterdayExpenses', () => {
     test('builds a summary through NotionService.getExpensesBetween', async () => {
         mockQuery.mockResolvedValue({ results: PAGES });
-        const { getYesterdayExpenses } = require('../cron');
+        const { getYesterdayExpenses } = require('../../cron');
         const result = await getYesterdayExpenses();
         expect(result).toContain('Food: Rp. 75,000');
         expect(result).toContain('Lunch - Rp. 50,000');
