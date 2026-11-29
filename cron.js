@@ -123,7 +123,7 @@ function initializeCron(client) {
 
     scheduledTask = cron.schedule(CRON_SCHEDULE, async () => {
         await sendDailySummary(client);
-    });
+    }, { timezone: TIMEZONE });
 
     reminderTask = cron.schedule(REMINDER_CRON_SCHEDULE, async () => {
         console.log('⏰ Running expense reminder cron job...');
@@ -132,7 +132,7 @@ function initializeCron(client) {
         } catch (error) {
             console.error('❌ Error in expense reminder cron:', error);
         }
-    });
+    }, { timezone: TIMEZONE });
 
     console.log(`✅ Daily summary cron: Runs every day at 00:00 ${TIMEZONE} timezone (${CRON_SCHEDULE})`);
     console.log(`✅ Expense reminder cron: Runs every day at 23:00 ${TIMEZONE} timezone (${REMINDER_CRON_SCHEDULE})`);
