@@ -64,8 +64,6 @@ const WISHLIST_PROPERTIES = {
 // Date Locale
 const DATE_LOCALE = 'en-US';
 
-const NOTION_LINK = process.env.NOTION_LINK;
-
 // Messages and Prompts
 const MESSAGES = {
     // System messages
@@ -81,7 +79,9 @@ const MESSAGES = {
     IGNORED_FROM_ME: 'Message ignored: sent by the bot account itself',
     TEST_CRON_START: '🧪 Testing daily summary...',
     TEST_CRON_DONE: '✅ Daily summary test complete!',
-    NOTION_LINK_RESPONSE: `Here is your Notion link: ${NOTION_LINK}`,
+    NOTION_LINK_HEADER: 'Here are your Notion links:',
+    NOTION_LINK_ITEM: '{label}: {url}',
+    NOTION_LINK_NONE: 'No Notion database is configured (set NOTION_DATABASE_ID, PO_DATABASE_ID or WISHLIST_DATABASE_ID).',
 
     // Expense handling
     HANDLING_LIST: 'Handling expense list command',

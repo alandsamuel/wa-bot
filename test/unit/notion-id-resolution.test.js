@@ -93,6 +93,57 @@ describe('an id that is already a data source id', () => {
     });
 });
 
+describe('!notionlink (getDatabaseLinks)', () => {
+    test('lists the url Notion reports for each configured database', async () => {
+        mockRetrieve.mockImplementation(({ database_id }) => Promise.resolve({
+            url: `https://www.notion.so/${database_id}-page`
+        }));
+
+        const message = await notionService.getDatabaseLinks();
+
+        expect(message.split('\n')).toEqual([
+            MESSAGES.NOTION_LINK_HEADER,
+            'Expenses: https://www.notion.so/expenses-db-page',
+            'Pre-orders: https://www.notion.so/po-db-page',
+            'Wishlist: https://www.notion.so/wishlist-ds-page'
+        ]);
+    });
+
+    test('falls back to a link built from the id when Notion cannot retrieve it', async () => {
+        const original = notionService.wishlistDatabaseId;
+        notionService.wishlistDatabaseId = '12345678-1234-1234-1234-123456789abc';
+        mockRetrieve.mockImplementation(({ database_id }) => (
+            database_id === 'expenses-db'
+                ? Promise.resolve({ url: 'https://www.notion.so/real-expenses' })
+                : Promise.reject(notFound())
+        ));
+
+        try {
+            const lines = (await notionService.getDatabaseLinks()).split('\n');
+            expect(lines[1]).toBe('Expenses: https://www.notion.so/real-expenses');
+            expect(lines[2]).toBe('Pre-orders: https://www.notion.so/podb'); // dashes are stripped from the id
+            expect(lines[3]).toBe('Wishlist: https://www.notion.so/12345678123412341234123456789abc');
+        } finally {
+            notionService.wishlistDatabaseId = original;
+        }
+    });
+
+    test('leaves out a database whose env id is not set, and says so when none are set', async () => {
+        const saved = [notionService.dataSourceId, notionService.poDatabaseId, notionService.wishlistDatabaseId];
+        mockRetrieve.mockResolvedValue({ url: 'https://www.notion.so/x' });
+        try {
+            notionService.poDatabaseId = undefined;
+            expect((await notionService.getDatabaseLinks()).split('\n')).toHaveLength(3);
+
+            notionService.dataSourceId = undefined;
+            notionService.wishlistDatabaseId = undefined;
+            expect(await notionService.getDatabaseLinks()).toBe(MESSAGES.NOTION_LINK_NONE);
+        } finally {
+            [notionService.dataSourceId, notionService.poDatabaseId, notionService.wishlistDatabaseId] = saved;
+        }
+    });
+});
+
 describe('failures', () => {
     test('a failing query is still reported with the short user-facing message', async () => {
         mockRetrieve.mockResolvedValue({ data_sources: [{ id: 'expenses-ds' }] });

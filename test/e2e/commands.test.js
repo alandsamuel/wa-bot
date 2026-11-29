@@ -26,6 +26,7 @@ jest.mock('../../NotionService', () => ({
         byCategory: { 'Food': 75000, 'Transport': 100000 },
         period: 'February 2026'
     }),
+    getDatabaseLinks: jest.fn().mockResolvedValue('Here are your Notion links:\nExpenses: https://www.notion.so/abc'),
     getPOs: jest.fn().mockResolvedValue('Pre-order list retrieved successfully'),
     addPO: jest.fn().mockResolvedValue({ success: true, id: 'po-123' }),
     checkDuplicateWishlistName: jest.fn().mockResolvedValue(false),
@@ -176,9 +177,8 @@ describe('E2E command handlers', () => {
         const msg = createMessageStub('!notionlink');
         await handler.handleNotionLinkCommand(msg);
 
-        expect(msg.reply).toHaveBeenCalled();
-        const reply = msg.reply.mock.calls[0][0];
-        expect(reply).toContain('Notion link');
+        expect(NotionService.getDatabaseLinks).toHaveBeenCalledTimes(1);
+        expect(msg.reply).toHaveBeenCalledWith('Here are your Notion links:\nExpenses: https://www.notion.so/abc');
     });
 
     test('!po list command', async () => {

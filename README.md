@@ -57,7 +57,6 @@ A WhatsApp bot that helps you track and manage your expenses directly through Wh
    NOTION_DATABASE_ID=your_database_id
    PO_DATABASE_ID=your_po_database_id
    WISHLIST_DATABASE_ID=your_wishlist_database_id
-   NOTION_LINK=https://www.notion.so/your-database
    VERYFI_CLIENT_ID=your_veryfi_client_id
    VERYFI_AUTHORIZATION=your_veryfi_username:your_veryfi_api_key
    LOG_LEVEL=info
@@ -165,7 +164,7 @@ All tests live in `test/` and run offline: Notion, Veryfi (`axios`), `fs` and th
 | `!budget`                 | Show budget status          | Spent vs. monthly budget, alerts at 80% / 100%      |
 | `!budget <amount>`        | Set monthly budget          | e.g. `!budget 5000000` or `!budget 5000k`           |
 | `!help`                   | Show help                   | Lists enabled commands                              |
-| `!notionlink`             | Get Notion link             | Shares your Notion database link                    |
+| `!notionlink`             | Get Notion link             | Links to your expenses, PO and wishlist databases   |
 | `!po`                     | Add pre-order (PO)          | Start interactive flow to track pre-orders          |
 | `!po list`                | List all pre-orders         | Shows all pre-orders with details                   |
 | `!wishlist`               | Add wishlist item           | Start interactive flow to add items to wishlist     |

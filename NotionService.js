@@ -342,6 +342,40 @@ class NotionService {
         }
     }
 
+    // ---------- Links ----------
+
+    /** The databases the bot uses, from the env ids, in display order. Unset ids are left out. */
+    getConfiguredDatabases() {
+        return [
+            { label: 'Expenses', id: this.dataSourceId },
+            { label: 'Pre-orders', id: this.poDatabaseId },
+            { label: 'Wishlist', id: this.wishlistDatabaseId }
+        ].filter(({ id }) => id);
+    }
+
+    /** Link to one database: the `url` Notion reports, else a link built from the id (works for a database or page id). */
+    async getDatabaseUrl(id) {
+        try {
+            const database = await this.notion.databases.retrieve({ database_id: id });
+            if (database.url) return database.url;
+        } catch (error) {
+            logger.debug(`Notion databases.retrieve failed for the link (${error.code || error.message}); building the link from the id`);
+        }
+        return `https://www.notion.so/${id.replace(/-/g, '')}`;
+    }
+
+    /** One line per configured database (expenses, PO, wishlist) with its Notion link. */
+    async getDatabaseLinks() {
+        const databases = this.getConfiguredDatabases();
+        if (databases.length === 0) return MESSAGES.NOTION_LINK_NONE;
+
+        const urls = await Promise.all(databases.map(({ id }) => this.getDatabaseUrl(id)));
+        const lines = databases.map(({ label }, index) => MESSAGES.NOTION_LINK_ITEM
+            .replace('{label}', () => label)
+            .replace('{url}', () => urls[index]));
+        return [MESSAGES.NOTION_LINK_HEADER, ...lines].join('\n');
+    }
+
     // ---------- Pre-orders ----------
 
     async getPOs() {

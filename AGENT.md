@@ -76,7 +76,7 @@ Multi-step flows (PO, wishlist) are declared as ordered `steps` (`{ field, promp
 | `!budget` / `!budget <amount>` | `handleBudgetCommand` | `budget` |
 | `!po` / `!po list` | `handlePOCommand` + `handlePOInput` / `handleListPOCommand` | `po` / `poList` |
 | `!wishlist` / `!wishlist list` | `handleWishlistCommand` + `handleWishlistInput` / `handleListWishlistCommand` | `wishlist` / `wishlistList` |
-| `!notionlink` | `handleNotionLinkCommand` | `notionLink` |
+| `!notionlink` | `handleNotionLinkCommand` → `NotionService.getDatabaseLinks` (one link per configured `*_DATABASE_ID`; the `url` from `databases.retrieve`, else built from the id) | `notionLink` |
 | `!help` | replies `getHelpMessage()` (not toggleable) | — |
 | `!testcron` | triggers `sendDailySummary` (dev helper, not in help, not toggleable) | — |
 | `cancel` | aborts any pending flow | — |
@@ -113,7 +113,6 @@ Matching is on `lowerText` for commands, but `cancel` is compared against the **
 | `PO_DATABASE_ID` | Pre-orders (same: database id or data source id) |
 | `WISHLIST_DATABASE_ID` | Wishlist (same). Must be the database itself, not a page that contains it |
 | `LOG_LEVEL` | Optional: `error` \| `warn` \| `info` (default) \| `debug`. `node . --debug` forces debug. |
-| `NOTION_LINK` | Returned by `!notionlink` (read at require-time in `constants.js`) |
 | `VERYFI_CLIENT_ID`, `VERYFI_AUTHORIZATION` (`username:api_key`) | Receipt OCR |
 
 Notion API 2025-09-03 queries and creates pages by **data source id**, but the id copied from a Notion URL is the **database id**. `NotionService.resolveDataSourceId(id)` calls `databases.retrieve` and uses `data_sources[0].id` (cached; if the id is not a database it is used as given), and `queryDataSource` / `dataSourceParent` call it for you. Always go through those two; never pass an env id straight to `notion.dataSources.query` or `pages.create`. Symptom of a wrong id: every Notion command replies `Failed to … from Notion` and debug mode shows `object_not_found`.

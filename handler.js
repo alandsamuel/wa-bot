@@ -117,7 +117,7 @@ async function handleTodayCommand(message) {
 
 async function handleNotionLinkCommand(message) {
     logger.debug('Handling notion link command');
-    await message.reply(MESSAGES.NOTION_LINK_RESPONSE);
+    await replyWith(message, () => notionService.getDatabaseLinks());
 }
 
 async function handleCategoryInput(message, userId, text) {
