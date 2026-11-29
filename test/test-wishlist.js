@@ -4,7 +4,7 @@ require('dotenv').config();
 jest.mock('../NotionService', () => {
     return {
         checkDuplicateWishlistName: jest.fn(),
-        listWishlistItems: jest.fn(),
+        getWishlistItems: jest.fn(),
         addWishlistItem: jest.fn()
     };
 });
@@ -244,17 +244,17 @@ describe('Wishlist Feature', () => {
         test('should list all wishlist items', async () => {
             const message = createMockMessage();
             const mockResponse = 'Here are your wishlist items:\n\n🛍️ MacBook Pro\n💰 Price: Rp. 15,000,000';
-            notionService.listWishlistItems.mockResolvedValue(mockResponse);
+            notionService.getWishlistItems.mockResolvedValue(mockResponse);
 
             await handleListWishlistCommand(message);
 
-            expect(notionService.listWishlistItems).toHaveBeenCalled();
+            expect(notionService.getWishlistItems).toHaveBeenCalled();
             expect(message.reply).toHaveBeenCalledWith(mockResponse);
         });
 
         test('should handle empty wishlist', async () => {
             const message = createMockMessage();
-            notionService.listWishlistItems.mockResolvedValue(MESSAGES.NO_WISHLIST_ITEMS_FOUND);
+            notionService.getWishlistItems.mockResolvedValue(MESSAGES.NO_WISHLIST_ITEMS_FOUND);
 
             await handleListWishlistCommand(message);
 

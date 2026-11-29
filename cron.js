@@ -1,60 +1,31 @@
 const cron = require('node-cron');
-const notionService = require('./NotionService');
-const { MESSAGES } = require('./constants');
 const moment = require('moment-timezone');
+const notionService = require('./NotionService');
+const { MESSAGES, TIMEZONE } = require('./constants');
+const { addThousandSeparator } = require('./helper');
+const { groupByCategory } = require('./notionHelpers');
 
 // Cron schedule configuration - runs every day at 00:00 (midnight) Asia/Jakarta timezone
 const CRON_SCHEDULE = '0 0 * * *';
 const REMINDER_CRON_SCHEDULE = '0 23 * * *';
-const TIMEZONE = 'Asia/Jakarta';
 
 let scheduledTask = null;
 let reminderTask = null;
 
 async function getYesterdayExpenses() {
-    const today = moment().tz(TIMEZONE);
-    const yesterday = today.clone().subtract(1, 'day');
+    const yesterday = moment().tz(TIMEZONE).subtract(1, 'day');
 
     const startDate = yesterday.clone().startOf('day').toISOString();
     const endDate = yesterday.clone().endOf('day').toISOString();
 
     try {
-        const response = await notionService.notion.dataSources.query({
-            data_source_id: notionService.data_source_id,
-            filter: {
-                and: [
-                    {
-                        property: 'Date',
-                        date: {
-                            on_or_after: startDate
-                        }
-                    },
-                    {
-                        property: 'Date',
-                        date: {
-                            on_or_before: endDate
-                        }
-                    }
-                ]
-            }
-        });
+        const expenses = await notionService.getExpensesBetween(startDate, endDate);
 
-        if (response.results.length === 0) {
+        if (expenses.length === 0) {
             return MESSAGES.NO_EXPENSES_FOUND;
         }
 
-        const byCategory = {};
-        const expenses = [];
-
-        response.results.forEach((page) => {
-            const props = page.properties;
-            const name = props['Name']?.title[0]?.text?.content || 'No description';
-            const amount = props['Amount']?.number || 0;
-            const category = props['Category']?.select?.name || 'Uncategorized';
-            
-            expenses.push({ name, amount, category });
-            byCategory[category] = (byCategory[category] || 0) + amount;
-        });
+        const { total, byCategory } = groupByCategory(expenses);
 
         const dateStr = yesterday.format('ddd, MMM D, YYYY');
         let message = MESSAGES.EXPENSES_HEADER + '\n';
@@ -62,19 +33,17 @@ async function getYesterdayExpenses() {
         message += `${'='.repeat(60)}\n\n`;
 
         message += '📁 By Category:\n';
-        for (const [category, total] of Object.entries(byCategory)) {
-            message += `   • ${category}: Rp. ${notionService.addThousandSeparator(total)}\n`;
+        for (const [category, categoryTotal] of Object.entries(byCategory)) {
+            message += `   • ${category}: Rp. ${addThousandSeparator(categoryTotal)}\n`;
         }
 
         message += `\n📋 All Expenses:\n`;
-        let totalExpenses = 0;
         expenses.forEach((expense) => {
-            message += `   • ${expense.name} - Rp. ${notionService.addThousandSeparator(expense.amount)}\n`;
-            totalExpenses += expense.amount;
+            message += `   • ${expense.name} - Rp. ${addThousandSeparator(expense.amount)}\n`;
         });
 
         message += `\n${'='.repeat(60)}\n`;
-        message += `Total Expenses Yesterday: Rp. ${notionService.addThousandSeparator(totalExpenses)}`;
+        message += `Total Expenses Yesterday: Rp. ${addThousandSeparator(total)}`;
 
         return message;
     } catch (error) {

@@ -120,7 +120,7 @@ async function handlePOInput(message, userId, text) {
 
 async function handleListPOCommand(message) {
     console.log('Handling PO list command');
-    const response = await notionService.listPOs();
+    const response = await notionService.getPOs();
     await message.reply(response);
 }
 

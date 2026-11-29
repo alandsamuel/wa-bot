@@ -12,13 +12,13 @@ const pendingWishlistItems = new Map();
 // Command handlers
 async function handleListCommand(message) {
     console.log(MESSAGES.HANDLING_LIST);
-    const response = await notionService.listExpenses();
+    const response = await notionService.getMonthlyExpenses();
     await message.reply(response);
 }
 
 async function handleTodayCommand(message) {
     console.log('Handling today command');
-    const response = await notionService.todayExpenses();
+    const response = await notionService.getTodayExpenses();
 
     // If NotionService returns a pre-formatted string, send it directly
     if (typeof response === 'string') {
@@ -151,7 +151,7 @@ function parseExpense(text) {
 
 async function handleSummarizeCommand(message) {
     console.log('Handling summarize command');
-    const response = await notionService.summarizeExpenses();
+    const response = await notionService.getMonthlySummary();
 
     if (typeof response === 'string') {
         await message.reply(response);
@@ -172,7 +172,7 @@ async function handleSummarizeCommand(message) {
 
 async function handleListPOsCommand(message) {
     console.log('Handling list POs command');
-    const response = await notionService.listPOs();
+    const response = await notionService.getPOs();
     await message.reply(response);
 }
 
@@ -263,7 +263,7 @@ async function handleWishlistInput(message, userId, text) {
 
 async function handleListWishlistCommand(message) {
     console.log('Handling wishlist list command');
-    const response = await notionService.listWishlistItems();
+    const response = await notionService.getWishlistItems();
     await message.reply(response);
 }
 

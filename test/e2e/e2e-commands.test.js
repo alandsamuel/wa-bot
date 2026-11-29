@@ -2,7 +2,7 @@ require('dotenv').config();
 
 // We'll mock NotionService to avoid network calls and whatsapp-web.js Client to simulate messages
 jest.mock('../../NotionService', () => ({
-    listExpenses: jest.fn().mockResolvedValue({
+    getMonthlyExpenses: jest.fn().mockResolvedValue({
         total: 100000,
         count: 2,
         expenses: [
@@ -10,7 +10,7 @@ jest.mock('../../NotionService', () => ({
             { id: '2', amount: 50000, category: 'Transport', description: 'Taxi', date: '2026-02-07' }
         ]
     }),
-    todayExpenses: jest.fn().mockResolvedValue({
+    getTodayExpenses: jest.fn().mockResolvedValue({
         total: 75000,
         count: 2,
         expenses: [
@@ -20,17 +20,17 @@ jest.mock('../../NotionService', () => ({
     }),
     getCategories: jest.fn().mockResolvedValue(['Food', 'Transport', 'Shopping', 'Entertainment', 'Bills', 'Health', 'Other']),
     addExpense: jest.fn().mockResolvedValue({ success: true, id: 'new-123' }),
-    summarizeExpenses: jest.fn().mockResolvedValue({
+    getMonthlySummary: jest.fn().mockResolvedValue({
         total: 175000,
         count: 5,
         byCategory: { 'Food': 75000, 'Transport': 100000 },
         period: 'February 2026'
     }),
-    listPOs: jest.fn().mockResolvedValue('Pre-order list retrieved successfully'),
+    getPOs: jest.fn().mockResolvedValue('Pre-order list retrieved successfully'),
     addPO: jest.fn().mockResolvedValue({ success: true, id: 'po-123' }),
     checkDuplicateWishlistName: jest.fn().mockResolvedValue(false),
     addWishlistItem: jest.fn().mockResolvedValue({ success: true, id: 'wish-123' }),
-    listWishlistItems: jest.fn().mockResolvedValue('Wishlist items retrieved successfully')
+    getWishlistItems: jest.fn().mockResolvedValue('Wishlist items retrieved successfully')
 }));
 
 const NotionService = require('../../NotionService');
@@ -60,7 +60,7 @@ describe('E2E command handlers', () => {
         const msg = createMessageStub('!list');
         await handler.handleListCommand(msg);
 
-        expect(NotionService.listExpenses).toHaveBeenCalledTimes(1);
+        expect(NotionService.getMonthlyExpenses).toHaveBeenCalledTimes(1);
         expect(msg.reply).toHaveBeenCalled();
     });
 
@@ -68,7 +68,7 @@ describe('E2E command handlers', () => {
         const msg = createMessageStub('!today');
         await handler.handleTodayCommand(msg);
 
-        expect(NotionService.todayExpenses).toHaveBeenCalledTimes(1);
+        expect(NotionService.getTodayExpenses).toHaveBeenCalledTimes(1);
         expect(msg.reply).toHaveBeenCalled();
         const reply = msg.reply.mock.calls[0][0];
         expect(reply).toContain('recent expenses');
@@ -78,7 +78,7 @@ describe('E2E command handlers', () => {
         const msg = createMessageStub('!summarize');
         await handler.handleSummarizeCommand(msg);
 
-        expect(NotionService.summarizeExpenses).toHaveBeenCalledTimes(1);
+        expect(NotionService.getMonthlySummary).toHaveBeenCalledTimes(1);
         expect(msg.reply).toHaveBeenCalled();
         const reply = msg.reply.mock.calls[0][0];
         expect(reply).toContain('Summary');
@@ -185,7 +185,7 @@ describe('E2E command handlers', () => {
         const msg = createMessageStub('!po list');
         await index.handleListPOCommand(msg);
 
-        expect(NotionService.listPOs).toHaveBeenCalledTimes(1);
+        expect(NotionService.getPOs).toHaveBeenCalledTimes(1);
         expect(msg.reply).toHaveBeenCalled();
     });
 
@@ -193,7 +193,7 @@ describe('E2E command handlers', () => {
         const msg = createMessageStub('!wishlist list');
         await handler.handleListWishlistCommand(msg);
 
-        expect(NotionService.listWishlistItems).toHaveBeenCalledTimes(1);
+        expect(NotionService.getWishlistItems).toHaveBeenCalledTimes(1);
         expect(msg.reply).toHaveBeenCalled();
     });
 
